@@ -10,10 +10,13 @@
 3. 0.9.9: validar el conteo corregido y la recuperación de los dos bloqueos
    de #7 con la medición de última revisión. No declarar aceptación con pruebas
    simuladas; pendientes prácticas reales autorizadas, certificado y otros portales.
-4. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
+4. 0.9.10: corregir identificación de enlaces con estado expandido, marcas
+   accesibles, atribución de subtemas sin ruta y recuperación del índice.
+   Validar el caso acotado con el aula real antes de declarar la 1.0.
+5. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
    medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
-5. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
-6. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
+6. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
+7. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
 
 No se considera 1.0 liberada hasta que las verificaciones reales sean satisfactorias.
 
@@ -49,3 +52,4 @@ Dirección (2026-12-25, ver `docs/DIRECCION.md`): agente web multiplataforma. El
 - Hecho: ciclo completo en la plataforma de ensayo, reanudable y con informe.
 - Siguiente: medir Qwen3 en ejercicios en Windows.
 - Pendiente: revisar condiciones de cada plataforma antes de habilitar acciones; adaptadores; RAG; capturas y varias pestañas.
+

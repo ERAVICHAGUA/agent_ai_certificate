@@ -24,6 +24,8 @@ class Elemento(BaseModel):
     valor: str | None = Field(None, max_length=20)
     grupo: str = Field("", max_length=200)  # rotulo del desplegable que lo contiene
     tema: bool = False  # tema dentro de una leccion: solo se ve con ella abierta
+    padre_href: str | None = Field(None, max_length=1000)
+    padre_observado: bool = False  # el observador intentó ubicarlo en el índice
     es_leccion: bool = False  # título explícito en el índice
     completada: bool | None = None  # marca de la propia plataforma; None si no la muestra
 
@@ -60,6 +62,7 @@ class Observacion(BaseModel):
     titulo: str = Field("", max_length=200)
     encabezados: list[str] = Field(default_factory=list, max_length=30)
     elementos: list[Elemento] = Field(default_factory=list, max_length=600)
+    indice_truncado: bool = False
     texto: str = Field("", max_length=30_000)
     marcos: list[str] = Field(default_factory=list, max_length=20)
     progreso: list[str] = Field(default_factory=list, max_length=5)
@@ -110,3 +113,4 @@ def describir(o: Observacion, leidos: list[str]) -> list[str]:
         lineas.append(f"Marco {origen}: {estado}")
     lineas.append(f"Texto principal: {len(o.texto)} caracteres")
     return [x for x in lineas if x]
+

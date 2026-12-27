@@ -55,7 +55,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.9"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.10"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -310,6 +310,7 @@ def reiniciar_lectura(a: dict, nota: str) -> None:
         a["evidencia_anterior"] = evidencia
     a.update(estado=PENDIENTE, intentos=0, esperas=0, nota=nota, reintentable=False)
     a.pop("reapertura_padre", None)
+    a.pop("recuperacion_enlace", None)
     a.pop("alcance_pagina", None)
 
 
@@ -706,29 +707,10 @@ class Motor:
                 padres.setdefault(padre, []).append(tema)
             for padre, hijos in padres.items():
                 self._ordenar_temas(list(dict.fromkeys(hijos)), padre)
-        # Un control de tema sin ruta no se inventa ni se cuenta como recorrido.
-        raiz = paginas.base(o.url)
-        if repaso and raiz in self.e["actividades"]:
-            indefinidos = list(dict.fromkeys(
-                x.nombre for x in o.elementos if x.tema and not x.es_leccion and x.nombre and (
-                    not x.href or self._direccion(x) == raiz
-                )
-            ))
-            a = self.e["actividades"][raiz]
-            conocidos = [
-                self.e["actividades"][u]["nombre"] for u in temas
-                if self.e["actividades"][u].get("padre") == raiz
-            ]
-            anteriores = a.get("temas_sin_direccion", [])
-            # Un menú cerrado no borra los temas previamente observados sin enlace.
-            # Solo se resuelve el nombre si se encuentra una ruta inequívoca.
-            faltantes = list(dict.fromkeys([
-                *[n for n in anteriores if conocidos.count(n) != 1], *indefinidos,
-            ]))
-            if faltantes:
-                a["temas_sin_direccion"] = faltantes[:100]
-            else:
-                a.pop("temas_sin_direccion", None)
+        # Inventario independiente de la página activa. Los temas sin URL nunca
+        # se inventan: se guardan como pendientes del padre realmente observado.
+        if repaso:
+            self._inventariar_sin_ruta(o, temas)
         if repaso:
             self._ordenar_indice()
             self._actualizar_agrupadores()
@@ -737,6 +719,57 @@ class Motor:
                 "estructura", o.url,
                 [[a["grupo"], a["nombre"]] for a in self.e["actividades"].values()],
             )  # fmt: skip
+
+    def _inventariar_sin_ruta(self, o: Observacion, temas: list[str]) -> None:
+        actividades = self.e["actividades"]
+        raiz_actual = paginas.base(o.url)
+        indefinidos: dict[str, list[str]] = {}
+        huerfanos = []
+        for x in o.elementos:
+            if not x.tema or x.es_leccion or not x.nombre:
+                continue
+            padre = paginas.base(x.padre_href) if x.padre_href else None
+            if padre and (padre not in actividades or actividades[padre].get("tema")
+                          or urlsplit(padre)[:2] != urlsplit(o.url)[:2]):
+                padre = None
+            # Una URL real aporta evidencia de pertenencia incluso si el DOM no.
+            if not padre and x.href:
+                candidato = paginas.raiz_leccion(x.href)
+                if candidato in actividades and not actividades[candidato].get("tema"):
+                    padre = candidato
+            # Compatibilidad con observaciones antiguas, sin metadato del contenedor.
+            if not padre and not x.padre_observado and raiz_actual in actividades:
+                padre = raiz_actual
+            if x.href and self._direccion(x) != padre and self._direccion(x) in temas:
+                continue
+            if padre:
+                indefinidos.setdefault(padre, []).append(x.nombre)
+            else:
+                huerfanos.append(x.nombre)
+        conocidos: dict[str, list[str]] = {}
+        for u in temas:
+            a = actividades[u]
+            if padre := a.get("padre"):
+                conocidos.setdefault(padre, []).append(a["nombre"])
+        for padre in set(indefinidos) | set(conocidos):
+            a = actividades[padre]
+            anteriores = a.get("temas_sin_direccion", [])
+            nombres = conocidos.get(padre, [])
+            faltantes = list(dict.fromkeys([
+                *[n for n in anteriores if nombres.count(n) != 1],
+                *indefinidos.get(padre, []),
+            ]))
+            if faltantes:
+                a["temas_sin_direccion"] = faltantes[:100]
+            else:
+                a.pop("temas_sin_direccion", None)
+        if huerfanos:
+            # Nombres de controles sin relación inequívoca; no son páginas verificadas.
+            self.e["temas_sin_padre"] = list(dict.fromkeys([
+                *self.e.get("temas_sin_padre", []), *huerfanos,
+            ]))[:100]
+        if o.indice_truncado:
+            self.e["indice_truncado"] = True
 
     def _ordenar_indice(self) -> None:
         """Ordena por posiciones explícitas, no por orden de descubrimiento."""
@@ -1335,7 +1368,38 @@ class Motor:
     def _siguiente_actividad(self, o: Observacion) -> dict | None:
         e = self.e
         actual = self.clave(o.url)
-        enlaces = {self._direccion(x): x for x in o.elementos if x.href and x.tipo == "enlace"}
+        # La misma ruta admitida por el inventario debe poder usarse para navegar.
+        # No se ejecutan controles sin URL, destinos ajenos ni formularios.
+        enlaces: dict[str, Elemento] = {}
+        marcas: dict[str, set[bool]] = {}
+        for x in o.elementos:
+            if (not x.href or urlsplit(x.href)[:2] != urlsplit(o.url)[:2]
+                    or x.deshabilitado or not control_curso(x)
+                    or not (x.tipo == "enlace" or (x.tipo == "desplegable"
+                            and (x.tema or x.es_leccion)))):
+                continue
+            url = self._direccion(x)
+            if x.completada is not None:
+                marcas.setdefault(url, set()).add(x.completada)
+            if url not in enlaces or (x.completada is True and enlaces[url].completada is not True):
+                enlaces[url] = x
+
+        def marca_vigente(url: str) -> bool:
+            return (e["nivel"] != "repaso" or url in e["autorizadas"]
+                    or marcas.get(url) == {True})
+
+        # Un índice cambia al visitar otra página. Si reaparece un destino ya
+        # permitido, se recupera una vez sin esperar otra orden de la persona.
+        for url, a in e["actividades"].items():
+            if (a["estado"] == BLOQUEADA and a.get("nota") in (
+                    "Su enlace no esta visible en el indice del curso",
+                    "El indice no confirma la actividad completada",
+                ) and url in enlaces and marca_vigente(url)
+                    and self._permitida(url, a) and not a.get("recuperacion_enlace")):
+                reiniciar_lectura(a, "El enlace reaparecio; recuperacion acotada")
+                a["recuperacion_enlace"] = True
+                self.decidio("regla", f"Enlace recuperado: {a['nombre']}")
+
         candidatas: list[tuple[str, dict, Elemento]] = []
         # Estrictamente en orden: no se pasa a la siguiente hasta resolver esta
         for url, a in e["actividades"].items():
@@ -1352,7 +1416,16 @@ class Motor:
                     "destino": url,
                     "huella": f"actual {a['intentos']}",
                 }
-            if url in enlaces and a["intentos"] < MAX_INTENTOS:
+            if url in enlaces:
+                if a["intentos"] >= MAX_INTENTOS:
+                    a.update(estado=BLOQUEADA, nota="Se agotaron los intentos de abrir el enlace")
+                    self.anotar(f"Bloqueada: {a['nombre']} (intentos agotados)", url, error=True)
+                    continue
+                if not marca_vigente(url):
+                    # Una marca histórica no sustituye la observación presente.
+                    a.update(estado=BLOQUEADA, nota="El indice no confirma la actividad completada")
+                    self.anotar(f"Bloqueada: {a['nombre']} (marca no confirmada)", url, error=True)
+                    continue
                 candidatas.append((url, a, enlaces[url]))
                 break
             if url not in enlaces and (accion := self._desplegar(o)):
@@ -1360,11 +1433,12 @@ class Motor:
             padre = a.get("padre")
             if (url not in enlaces and padre in enlaces and padre != paginas.base(o.url)
                     and self.e["actividades"][padre].get("completada") is True
+                    and marca_vigente(padre)
                     and not a.get("reapertura_padre")):
                 a["reapertura_padre"] = True
                 return self._accion(
                     "navegar", enlaces[padre], "Reabrir indice de subpaginas", padre
-                ) | {"href": padre}
+                ) | {"href": padre, "requiere_completada": e["nivel"] == "repaso"}
             sin_indice = not any(x.navegacion and x.href for x in o.elementos)
             if url not in enlaces and sin_indice and a["intentos"] < MAX_INTENTOS - 1:
                 a["intentos"] += 1
@@ -1392,7 +1466,11 @@ class Motor:
         url, a, enlace = candidata
         a["intentos"] += 1
         self.decidio(quien, f"Siguiente leccion: {a['nombre']}. {motivo}".rstrip(". "))
-        return self._accion("navegar", enlace, f"Abrir «{a['nombre']}»", url) | {"href": url}
+        return self._accion("navegar", enlace, f"Abrir «{a['nombre']}»", url) | {
+            "href": url, "requiere_completada": (
+                self.e["nivel"] == "repaso" and url not in self.e["autorizadas"]
+            ),
+        }
 
     def _turno(self, o: Observacion, candidatas: list) -> dict | None:
         """El modelo elige una herramienta. Si no hay nada que elegir o falla, decide la regla."""
@@ -1616,7 +1694,12 @@ class Motor:
         # Puede haber capitulos aun cerrados con lecciones sin descubrir, tambien en repaso.
         if e["nivel"] in ("navegar", "repaso") and (accion := self._desplegar(o)):
             return accion
-        e["indice_incompleto"] = bool(self._cerrados(o, incluye_agotados=True))
+        e["indice_incompleto"] = bool(
+            self._cerrados(o, incluye_agotados=True) or e.get("indice_truncado")
+            or e.get("temas_sin_padre") or any(
+                a.get("temas_sin_direccion") for a in e["actividades"].values()
+            )
+        )
         if e["indice_incompleto"]:
             e["bloqueo"] = "Hay partes del indice que no se pudieron desplegar y verificar"
         return None
@@ -1675,6 +1758,8 @@ def cobertura(e: dict) -> dict:
         "subpaginas_inspeccionadas": sum(evidencia_valida(a) for a in temas),
         "sin_indice_confirmado": len(sin_indice),
         "temas_sin_direccion": sum(len(a.get("temas_sin_direccion", [])) for a in actividades),
+        "temas_sin_padre": len(e.get("temas_sin_padre", [])),
+        "indice_truncado": bool(e.get("indice_truncado")),
         "cuestionarios_personales": sum(a.get("tipo") == "cuestionario" for a in raices),
         "examenes_personales": sum(a.get("tipo") == "evaluacion_final" for a in raices),
         "revisables": sum(revisable(a) for a in actividades) if e.get("nivel") == "repaso" else 0,
@@ -1762,6 +1847,11 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
         f"{c['cuestionarios_personales']} cuestionarios y "
         f"{c['examenes_personales']} examenes personales."
     )
+    if e.get("temas_sin_padre"):
+        lineas.append("Controles de subtemas sin padre inequívoco: "
+                      + ", ".join(e["temas_sin_padre"]))
+    if e.get("indice_truncado"):
+        lineas.append("El indice supero el limite de observacion: cobertura no confirmada.")
     if r := resumen_medicion(e):
         lineas.append(f"Ultima revision: {r['nuevas']} lecturas nuevas, "
                       f"{r['relecturas']} relecturas, {r['pasos']} pasos.")
@@ -1831,3 +1921,4 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
             + ", ".join(f"{n} {t}" for t, n in sorted(guardado.items()))
         )
     return "\n".join(lineas)
+

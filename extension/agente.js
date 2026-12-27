@@ -65,6 +65,8 @@ function pintar() {
       + c.subpaginas_inspeccionadas + '/'
       + c.subpaginas_detectadas + ' subpáginas inspeccionadas · '
       + c.sin_indice_confirmado + ' índices sin confirmar'
+      + (c.temas_sin_padre ? ' · ' + c.temas_sin_padre + ' controles sin ubicar' : '')
+      + (c.indice_truncado ? ' · índice truncado' : '')
     : 'Sin detalle de cobertura';
   $('agentePendientes').textContent = c && c.bloqueos_tecnicos != null
     ? c.bloqueos_tecnicos + ' bloqueos · ' + c.pendientes_no_completadas
@@ -406,3 +408,4 @@ $('agentePermitir').addEventListener('click', async () => {
 setTimeout(() => { consultarMarcos(); recuperarTarea(); }, 1000);
 chrome.tabs.onActivated.addListener(() => setTimeout(() => { consultarMarcos(); recuperarTarea(); }, 500));
 chrome.tabs.onUpdated.addListener((id, cambio) => { if (cambio.url) setTimeout(consultarMarcos, 500); });
+

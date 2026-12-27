@@ -2,7 +2,21 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.9 (evidencia y panel compacto)
+## Versión actual: 0.9.10 (índice jerárquico y recuperación)
+
+Los enlaces reales del índice se conservan aunque tengan `aria-expanded`.
+Los controles sin ruta se registran junto a su lección padre o, si no se
+puede identificar, como no ubicados. El agente prioriza los controles del
+índice, recupera una vez enlaces reaparecidos y no usa marcas antiguas como
+permiso de navegación. El progreso oficial y las evaluaciones personales no
+se modifican.
+
+Prueba focalizada de mantenimiento: `python -m pytest tests/test_indice_100.py -q`
+con las dependencias habituales. Incluye una prueba DOM en Chromium con rutas
+interceptadas, sin acceder a un portal real. Si falta Chromium, esa parte se omite.
+No es necesario iniciar una tarea nueva ni repetir el curso para comprobar el código.
+
+### Evidencia y panel compacto (0.9.9)
 
 La vista principal presenta lecturas distintas, cobertura, bloqueos, prácticas
 verificadas, evaluaciones personales y el resultado desde la última reanudación.
@@ -185,3 +199,4 @@ Está en `docs/DIAGNOSTICO.md`. `scripts/diagnostico.ps1` permite repetirlo (opc
 2. Abre una lección de tu curso y abre CertiAgent desde su icono (así funcionan las capturas).
 3. Pulsa «Iniciar agente». Recorre las lecciones que ya tienes completadas y las guarda.
 4. Al terminar propone la primera pendiente. Ábrela con su botón solo si la vas a estudiar.
+

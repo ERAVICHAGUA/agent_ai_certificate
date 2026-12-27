@@ -44,7 +44,13 @@ function observar() {
   const tipoDe = (e) => {
     const rol = e.getAttribute('role');
     const etiqueta = e.tagName;
-    if (etiqueta === 'SUMMARY' || e.hasAttribute('aria-expanded')) return 'desplegable';
+    // Algunos enlaces del índice también llevan aria-expanded. Su destino real
+    // debe conservarse como enlace; el estado expandido se registra por separado.
+    const enlaceIndice = etiqueta === 'A' && e.hasAttribute('href')
+      && !/^(#|javascript:)/i.test(e.getAttribute('href') || '')
+      && /^https?:/i.test(e.href)
+      && (e.closest('.syllabus__topics') || e.querySelector('.syllabus__lesson--title-text'));
+    if (!enlaceIndice && (etiqueta === 'SUMMARY' || e.hasAttribute('aria-expanded'))) return 'desplegable';
     if (etiqueta === 'VIDEO' || etiqueta === 'AUDIO') return 'multimedia';
     if (etiqueta === 'IFRAME' && /youtube|vimeo|wistia|player|video/i.test(e.src)) return 'multimedia';
     if (etiqueta === 'A' && e.closest('.syllabus__topics') && !e.hasAttribute('href')) return 'enlace';
@@ -70,14 +76,43 @@ function observar() {
   };
   const ajeno = (e) => e.closest('[role=tooltip], [role=listbox], [role=combobox], '
       + '[id^=gtx-], [class*=goog-te-], [class*=google-dictionary i]');
+  // Relacionar un tema con la lección que lo contiene, aunque otra lección
+  // esté abierta. Nunca se deduce por el nombre (Introduction se repite).
+  const padresTemas = new WeakMap();
+  const padreTema = (e) => {
+    const lista = e.closest('.syllabus__topics');
+    if (!lista) return null;
+    if (padresTemas.has(lista)) return padresTemas.get(lista);
+    let padre = null;
+    for (let p = lista.parentElement; p; p = p.parentElement) {
+      const raices = [...p.querySelectorAll('a[href]')].filter((a) =>
+        a.querySelector('.syllabus__lesson--title-text') && !lista.contains(a)
+        && /^https?:/i.test(a.href) && new URL(a.href).origin === new URL(location.href).origin);
+      const destinos = [...new Set(raices.map(a => urlPagina(a.href, false)))];
+      if (destinos.length === 1) { padre = destinos[0]; break; }
+      if (destinos.length > 1 || p.classList.contains('learner__sidebar-inner-list')) break;
+    }
+    padresTemas.set(lista, padre);
+    return padre;
+  };
   const refs = [];
   const elementos = [];
   let evaluacion = false;
-  for (const e of todos(document.documentElement)) {
+  const nodos = todos(document.documentElement);
+  // No perder el índice entre cientos de controles del reproductor. Se conserva
+  // el orden original dentro de cada grupo y se declara un eventual truncamiento.
+  const enIndice = (e) => Boolean(e.closest('.learner__sidebar-inner-list, .syllabus__topics'));
+  const ordenados = [...nodos.filter(enIndice), ...nodos.filter(e => !enIndice(e))];
+  let indiceTruncado = false;
+  for (const e of ordenados) {
     if (e.matches('form input[type=radio], form input[type=checkbox], [role=radiogroup]') && visible(e)
         && !e.closest('nav, header, footer')) evaluacion = true;
     const tipo = tipoDe(e);
-    if (!tipo || !visible(e) || ajeno(e) || elementos.length >= 600) continue;
+    if (!tipo || !visible(e) || ajeno(e)) continue;
+    if (elementos.length >= 600) {
+      if (enIndice(e)) indiceTruncado = true;
+      continue;
+    }
     const enlace = e.tagName === 'A' ? e.getAttribute('href') : null;
     // Marca de completada tal como la declara la plataforma; se quita del nombre
     const marca = e.querySelector('.completed__indicator');
@@ -92,7 +127,9 @@ function observar() {
     if (tema) {
       const indicador = limpio(e.querySelector('.sr-only')?.textContent);
       if (/^lesson complete$/i.test(indicador)) completada = true;
-      else if (marca || /incomplete|not complete|not started/i.test(indicador)) completada = false;
+      // Un indicador accesible vacío no contradice una marca explícita de completada.
+      // No convertir un icono desconocido en permiso para navegar.
+      else if (/incomplete|not complete|not started/i.test(indicador)) completada = false;
     }
     const titulo = e.querySelector('.syllabus__lesson--title-text, [class*=topic][class*=title-text]');
     const dato = {
@@ -101,6 +138,7 @@ function observar() {
       tipo,
       completada,
       tema,
+      ...(tema ? {padre_href: padreTema(e), padre_observado: true} : {}),
       es_leccion: Boolean(tituloLeccion),
       nombre: titulo ? limpio(titulo.textContent).slice(0, 120) : nombre(e),
       href: enlace && /^https?:/i.test(e.href) && !/^(#|javascript:)/i.test(enlace)
@@ -214,6 +252,7 @@ function observar() {
     encabezados: [...document.querySelectorAll('h1, h2, h3')].filter(visible).slice(0, 30)
       .map((h) => limpio(h.innerText).slice(0, 150)),
     elementos,
+    indice_truncado: indiceTruncado,
     texto: texto.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[correo]'),
     marcos: [...new Set(marcos)],
     medios: [...new Set(medios)],
@@ -224,3 +263,4 @@ function observar() {
     ejercicios,
   };
 }
+

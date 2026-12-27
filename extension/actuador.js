@@ -100,6 +100,16 @@ function actuar(accion) {
           return fin(false, 'El enlace cambió de página desde que se observó');
         }
       }
+      if (accion.requiere_completada) {
+        // Revalidar la marca visible antes del clic: el DOM puede haber cambiado.
+        const limpio = t => (t || '').replace(/\s+/g, ' ').trim();
+        const marca = limpio(enlace.querySelector('.completed__indicator')?.textContent);
+        const accesible = limpio(enlace.querySelector('.sr-only')?.textContent);
+        if (/incomplete|not complete|not started/i.test(accesible)
+            || ![marca, accesible].some(t => /^lesson complete$/i.test(t))) {
+          return fin(false, 'El índice ya no confirma que esté completada');
+        }
+      }
       setTimeout(() => enlace.click(), 50);
       return fin(true, '');
     }
@@ -121,3 +131,4 @@ function actuar(accion) {
     return fin(listo, listo ? '' : 'La página no cambió al pulsar');
   })();
 }
+

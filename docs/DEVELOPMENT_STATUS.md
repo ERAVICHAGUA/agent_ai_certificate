@@ -1,5 +1,35 @@
 # Estado del desarrollo (2026-12-27)
 
+## 0.9.10: diagnóstico del índice de los capítulos 13/14
+
+El informe real del usuario muestra 8/74 actividades verificadas (sin aumento),
+19 lecturas distintas (+3), 11/15 subpáginas y dos bloqueos técnicos. El capítulo
+13 tenía subtemas visibles y no inventariados, pero la página activa era la del
+capítulo 14. También consta que 35 raíces no estaban completadas oficialmente.
+Revisar pendientes no incluye esas raíces ni las evaluaciones personales.
+
+En 0.9.9 reproducimos una discrepancia: un enlace con aria-expanded se clasifica
+como desplegable y se pierde para navegar; un indicador de completada explícito
+se puede sustituir por falso al estar vacío el texto accesible. Los temas sin URL
+se atribuían a la lección activa, no a su padre. Se corrigen los tres defectos y
+se añade recuperación acotada de enlaces reaparecidos. Las causas concretas de
+ambos bloqueos del aula no quedan demostradas hasta observar su DOM real; los
+casos de prueba usan datos ficticios y ninguna sesión de estudiante.
+
+El contrato sigue siendo navegar únicamente contenido permitido y verificar
+observaciones, no acreditar progreso, evaluaciones ni certificados ajenos.
+No hay cambios de dependencias, modelo, esquema ni políticas.
+
+Validación Linux: 9 regresiones fallan en 0.9.9 y pasan en 0.9.10 (una usa
+Chromium headless 158 alternativo, solicitudes interceptadas y DOM real). La
+prueba abre exactamente dos subpáginas con marca explícita, verifica ambas,
+rechaza un cambio de marca y no abre la tercera sin completar. Suite amplia:
+346 aprobadas y 2 errores de arranque por ausencia de Chromium de escritorio.
+Otras 8 pruebas de demo/DOM pasan; 20 de extensión completa no se ejecutaron.
+La descarga del Chromium oficial de Playwright estaba bloqueada. No se ha
+validado Qwen3 real, el aula activa ni Windows; no se afirma cobertura del curso.
+
+
 ## 0.9.9: auditoría real #7 y corrección de evidencia
 
 Antes/después comunicado por el usuario: 151/188 pasos, 74/85 entradas, 10/2
@@ -142,3 +172,4 @@ Si el marco SCORM del portal se deja leer (puede anidar marcos de otro origen). 
 | Ver videos, marcar completado | No | No |
 
 Sin probar: portal en vivo, Windows, Qwen3 como planificador.
+

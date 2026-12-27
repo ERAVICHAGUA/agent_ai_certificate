@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.9.10 - 2026-12-27 (recuperación del índice)
+
+- Regresiones derivadas del informe real de #7. Se conserva un enlace del índice
+  con URL válida aunque tenga aria-expanded; se priorizan los controles del índice
+  frente al límite de 600 controles y se declara si el índice quedó truncado.
+- Una marca explícita de completada no se sustituye por falso al encontrar un
+  indicador accesible vacío. Las marcas ausentes, contradictorias o desactualizadas
+  no autorizan navegación; se revalidan antes del clic.
+- Los temas sin ruta se atribuyen al contenedor de lección observado, no a otro
+  capítulo abierto. Los controles sin padre inequívoco quedan pendientes de
+  diagnóstico. No se inventan rutas ni se presentan como verificados.
+- Un enlace reaparecido se recupera una vez en la misma tarea; el agotamiento de
+  intentos tiene una causa distinta de un enlace ausente. Se conservan historial,
+  esquema de SQLite, dependencias y políticas académicas.
+- Validación del código con fragmentos sintéticos del índice y Chromium real
+  (solicitudes interceptadas); falta comprobar el marcado DOM del capítulo 13 en
+  Windows con el aula real. No se considera 1.0 estable.
+- Nueve regresiones: 9 fallan sobre 0.9.9, 9 pasan tras el cambio. 346 pruebas
+  aprobadas de la suite amplia, 2 errores de inicio del navegador de escritorio;
+  otras 8 pruebas DOM aprobadas y 20 pruebas de extensión completa no ejecutadas.
+
+
 ## 0.9.9 - 2026-12-27 (auditoría #7 y panel compacto)
 
 - Auditoría real facilitada por el usuario: 151 → 188 pasos, 74 → 85 entradas,
@@ -328,3 +350,4 @@ reproductor real de LFS101. Sin probar: el portal real en vivo, Windows y Qwen3 
 - Diagnóstico del equipo en `docs/DIAGNOSTICO.md`.
 - El proyecto pasó al Escritorio.
 - API base (FastAPI y SQLite), pruebas e `iniciar.bat`.
+
