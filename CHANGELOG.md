@@ -1,5 +1,25 @@
 # Cambios
 
+## 0.9.9 - 2026-12-27 (auditoría #7 y panel compacto)
+
+- Auditoría real facilitada por el usuario: 151 → 188 pasos, 74 → 85 entradas,
+  10 → 2 revisables; ninguna lectura de contenido nuevo ni práctica resuelta.
+- Se exige el rótulo completo de inicio del reproductor. «Startup applications»
+  no es una portada. El clic aún debe demostrar su efecto en el marco objetivo;
+  si falla, registra presencia del marco, cambio de huella/texto y control visible.
+- El título explícito de lección y la ruta prevalecen sobre el ancestro topics.
+  Se corrigen referencias históricas a padres incorrectos por ruta, incluida una
+  proyección de solo lectura al consultar tareas. Las lecturas agregadas no se
+  cuentan dos veces. No se cambia el esquema SQLite ni el progreso académico.
+- En la última revisión se separan lecturas con evidencia nueva, relecturas y
+  pasos desde la reanudación. El panel colapsa los informes y registros.
+- Pruebas dirigidas: 102 aprobadas, 2 de navegador excluidas. Se recrean las
+  cifras de la auditoría en datos sintéticos (74 raíces, 11 subpáginas,
+  16 lecturas distintas y 8 raíces verificadas). Falta prueba en Windows real;
+  el clic sin efecto de «Video Transcript» permanece como bloqueo sin resolver.
+- No se habilitaron evaluaciones personales, terminal ni nuevos portales.
+
+
 ## 0.9.8 - 2026-12-27 (historial de ejecuciones)
 
 - Selector «Ejecuciones del curso» con identificador, fecha, estado y pendientes

@@ -85,7 +85,10 @@ function observar() {
     if (marca && /^lesson complete$/i.test(limpio(marca.textContent))) completada = true;
     else if (marca && !limpio(marca.textContent) && !marca.querySelector('i')) completada = false;
     // Temas dentro de la leccion abierta (portales de Thought Industries)
-    const tema = ['enlace', 'boton'].includes(tipo) && Boolean(e.closest('.syllabus__topics'));
+    // El título explícito de lección prevalece aunque su contenedor también tenga topics.
+    const tituloLeccion = e.querySelector('.syllabus__lesson--title-text');
+    const tema = !tituloLeccion && ['enlace', 'boton'].includes(tipo)
+      && Boolean(e.closest('.syllabus__topics'));
     if (tema) {
       const indicador = limpio(e.querySelector('.sr-only')?.textContent);
       if (/^lesson complete$/i.test(indicador)) completada = true;
@@ -98,9 +101,10 @@ function observar() {
       tipo,
       completada,
       tema,
+      es_leccion: Boolean(tituloLeccion),
       nombre: titulo ? limpio(titulo.textContent).slice(0, 120) : nombre(e),
       href: enlace && /^https?:/i.test(e.href) && !/^(#|javascript:)/i.test(enlace)
-        ? urlPagina(e.href, tema || !e.querySelector('.syllabus__lesson--title-text')) : null,
+        ? urlPagina(e.href, tema || !tituloLeccion) : null,
       // enlace que solo cambia de vista dentro del reproductor (portada, subtemas)
       ancla: enlace && /^#./.test(enlace) ? enlace.slice(0, 200) : null,
       expandido: e.tagName === 'SUMMARY' ? e.parentElement.open
@@ -137,8 +141,7 @@ function observar() {
     const enlace = refs[d.ref];
     if (enlace.tagName !== 'A' || d.tema) return;
     const lecciones = [...seccion.querySelectorAll('a[href]')]
-      .filter((a) => !a.closest('.syllabus__topics')
-        && a.querySelector('.syllabus__lesson--title-text'));
+      .filter((a) => a.querySelector('.syllabus__lesson--title-text'));
     const indice = lecciones.indexOf(enlace);
     if (indice >= 0) d.leccion_pos = indice + 1;
   });

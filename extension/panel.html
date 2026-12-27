@@ -19,35 +19,47 @@
   <select id="agenteEjecuciones" disabled>
     <option value="">Sin ejecuciones</option>
   </select>
-  <textarea id="objetivo" rows="2" maxlength="500" aria-label="Objetivo">Completa todo lo permitido de este curso</textarea>
-  <div class="botones">
+  <details id="agenteNueva" open><summary>Nueva tarea</summary>
+    <textarea id="objetivo" rows="2" maxlength="500" aria-label="Objetivo">Completa todo lo permitido de este curso</textarea>
     <button id="iniciar">Iniciar nueva tarea</button>
-    <button id="agentePausar" disabled>Pausar</button>
+  </details>
+  <div class="botones agenteControles">
     <button id="agenteReanudar" disabled>Reanudar</button>
+    <button id="agentePausar" disabled>Pausar</button>
     <button id="agenteDetener" disabled>Detener</button>
   </div>
   <button id="agentePermitir" hidden>Permitir leer el marco</button>
   <button id="agenteProponer" hidden></button>
   <p id="agenteAviso" role="status"></p>
-  <dl>
-    <dt>Ejecución mostrada</dt><dd id="agenteEjecucion">Sin iniciar</dd>
-    <dt>Objetivo actual</dt><dd id="agenteObjetivo">Ninguno</dd>
-    <dt>Plataforma</dt><dd id="agentePlataforma">Sin detectar</dd>
-    <dt>Curso</dt><dd id="agenteCurso">Sin identificar</dd>
-    <dt>Estado</dt><dd id="agenteEstado">Sin iniciar</dd>
-    <dt>Actividad observada</dt><dd id="agenteActividad">Sin identificar</dd>
-    <dt>Inspección del agente</dt><dd id="agenteAvance">Sin evidencia</dd>
-    <dt>Cobertura jerárquica</dt><dd id="agenteCobertura">Sin evidencia</dd>
-    <dt>Acción actual</dt><dd id="agenteAccion">Ninguna</dd>
-    <dt>Tiempo medio por paso</dt><dd id="agenteRendimiento">Todavía sin pasos medidos</dd>
-    <dt>Capturas</dt><dd id="agenteCapturas">sin probar</dd>
-  </dl>
-  <details open><summary>Plan de ejecución</summary><ol id="agentePlan"></ol></details>
-  <details open><summary>Acciones y resultados verificados</summary><ol id="agenteHistorial"></ol></details>
-  <details open><summary>Quién decidió (modelo o regla)</summary><ul id="agenteDecisiones"></ul></details>
-  <details open><summary>Errores y bloqueos</summary><ul id="agenteErrores"></ul></details>
-  <details open><summary>Memoria acumulada del curso</summary><ul id="agenteGuardado"></ul></details>
-  <details id="agenteInformeCaja" hidden open><summary id="agenteInformeTitulo">Informe provisional</summary><pre id="agenteInforme"></pre></details>
+  <div id="agenteResumen">
+    <strong id="agenteCurso">Sin identificar</strong>
+    <p id="agenteEstado" class="resumenEstado">Sin iniciar</p>
+    <p id="agenteAccion">Ninguna</p>
+    <dl>
+      <dt>Inspección</dt><dd id="agenteAvance">Sin evidencia</dd>
+      <dt>Cobertura</dt><dd id="agenteCobertura">Sin evidencia</dd>
+      <dt>Pendientes</dt><dd id="agentePendientes">Sin datos</dd>
+      <dt>Prácticas verificadas</dt><dd id="agentePracticas">Sin datos</dd>
+      <dt>Evaluaciones personales</dt><dd id="agenteEvaluaciones">Sin datos</dd>
+      <dt>Última revisión</dt><dd id="agenteRevision">Sin medición</dd>
+    </dl>
+  </div>
+  <details id="agenteDetalles"><summary>Detalles avanzados</summary>
+    <dl>
+      <dt>Ejecución</dt><dd id="agenteEjecucion">Sin iniciar</dd>
+      <dt>Objetivo</dt><dd id="agenteObjetivo">Ninguno</dd>
+      <dt>Plataforma</dt><dd id="agentePlataforma">Sin detectar</dd>
+      <dt>Actividad observada</dt><dd id="agenteActividad">Sin identificar</dd>
+      <dt>Tiempos</dt><dd id="agenteRendimiento">Todavía sin pasos medidos</dd>
+      <dt>Capturas</dt><dd id="agenteCapturas">sin probar</dd>
+    </dl>
+    <details><summary>Plan de ejecución</summary><ol id="agentePlan"></ol></details>
+    <details><summary>Acciones y resultados verificados</summary><ol id="agenteHistorial"></ol></details>
+    <details><summary>Quién decidió (modelo o regla)</summary><ul id="agenteDecisiones"></ul></details>
+    <details><summary>Errores y bloqueos</summary><ul id="agenteErrores"></ul></details>
+    <details><summary>Memoria acumulada del curso</summary><ul id="agenteGuardado"></ul></details>
+    <details id="agenteInformeCaja" hidden><summary id="agenteInformeTitulo">Informe provisional</summary><pre id="agenteInforme"></pre></details>
+  </details>
 </section>
 <div id="chat" hidden>
 <main id="conversacion" aria-live="polite"></main>

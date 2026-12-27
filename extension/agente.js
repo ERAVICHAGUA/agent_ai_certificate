@@ -57,16 +57,28 @@ function pintar() {
   $('agenteActividad').textContent = tarea.actividad_actual || 'Sin identificar';
   const avance = tarea.avance_agente;
   $('agenteAvance').textContent = avance
-    ? avance.inspeccionadas + ' de ' + avance.detectadas + ' detectadas (no es progreso oficial)'
+    ? avance.inspeccionadas + ' lecturas distintas (no es avance oficial)'
     : 'Sin evidencia de inspección';
   const c = tarea.cobertura;
   $('agenteCobertura').textContent = c
     ? c.lecciones_verificadas + '/' + c.lecciones_detectadas + ' actividades verificadas · '
       + c.subpaginas_inspeccionadas + '/'
       + c.subpaginas_detectadas + ' subpáginas inspeccionadas · '
-      + c.sin_indice_confirmado + ' índices sin confirmar · '
-      + c.cuestionarios_personales + ' cuestionarios personales'
+      + c.sin_indice_confirmado + ' índices sin confirmar'
     : 'Sin detalle de cobertura';
+  $('agentePendientes').textContent = c && c.bloqueos_tecnicos != null
+    ? c.bloqueos_tecnicos + ' bloqueos · ' + c.pendientes_no_completadas
+      + ' sin completar · ' + c.personales + ' personales/permisos'
+    : 'Sin datos';
+  $('agentePracticas').textContent = c && c.practicas_resueltas != null
+    ? String(c.practicas_resueltas) : 'Sin datos';
+  $('agenteEvaluaciones').textContent = c
+    ? c.cuestionarios_personales + ' cuestionarios · ' + c.examenes_personales + ' exámenes'
+    : 'Sin datos';
+  const revision = tarea.ultima_revision;
+  $('agenteRevision').textContent = revision
+    ? revision.nuevas + ' nuevas · ' + revision.relecturas + ' relecturas · ' + revision.pasos + ' pasos'
+    : 'Sin medición de una revisión';
   $('agentePlan').replaceChildren();
   tarea.plan.forEach((p) => crear($('agentePlan'), 'li',
     p.texto + ': ' + PASOS[p.estado] + (p.nota ? ' (' + p.nota + ')' : ''), p.estado));
@@ -96,7 +108,9 @@ function pintar() {
 async function mostrar(nueva, generacion = generacionVista) {
   const { aviso = '' } = await chrome.storage.local.get('aviso');
   if (generacion !== generacionVista) return false;
+  const cambio = tarea?.id !== nueva.id;
   tarea = nueva;
+  if (cambio) $('agenteNueva').open = false;
   const coincide = tarea.version_backend === chrome.runtime.getManifest().version;
   $('agenteAviso').textContent = !coincide
     ? 'El backend y la extensión no coinciden. Reinicia iniciar.bat y recarga CertiAgent.'

@@ -65,3 +65,15 @@ details ul { padding-left: 18px; margin: 4px 0; }
   font: inherit; border: 1px solid var(--linea); border-radius: 8px;
   background: var(--caja); color: var(--texto); }
 #agenteEjecuciones:focus-visible { outline: 2px solid var(--acento); }
+
+/* Vista operativa: el informe y los registros permanecen disponibles, no desplegados. */
+body:has(#agente:not([hidden])) #pagina { display: none; }
+#agenteNueva { margin: 8px 0; }
+.agenteControles { margin: 8px 0; }
+#agenteResumen { border: 1px solid var(--linea); border-radius: 12px; padding: 12px; background: var(--caja); }
+#agenteResumen > p { margin: 5px 0; }
+#agenteResumen .resumenEstado { color: var(--acento); font-weight: 600; }
+#agenteResumen dt { font-size: 12px; }
+#agenteResumen dl { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 8px; }
+#agenteDetalles { margin-top: 12px; }
+#agenteAviso:empty { display: none; }

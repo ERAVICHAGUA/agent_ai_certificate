@@ -1,5 +1,17 @@
 # Estado del desarrollo (2026-12-27)
 
+## 0.9.9: auditoría real #7 y corrección de evidencia
+
+Antes/después comunicado por el usuario: 151/188 pasos, 74/85 entradas, 10/2
+revisables, mismos dos bloqueos. No se acreditaron nuevas lecturas ni prácticas.
+Se corrige la clasificación de raíces y subpáginas por ruta y título explícito,
+se deduplican lecturas y se descarta el falso reconocimiento de «Startup» como
+botón de inicio. El botón de transcripción sin efecto no se da por verificado.
+El panel minimiza los registros y mide nuevas evidencias frente a relecturas.
+102 pruebas dirigidas aprobadas, dos de navegador excluidas; las cifras del
+caso reproducido corresponden a datos sintéticos. Falta comprobar los dos
+bloqueos con el portal real y volver a auditar. Sin cambios de esquema ni permisos.
+
 ## 0.9.8: selector de ejecuciones del curso
 
 La tarea #8 detenida ocultaba la #7 terminada con pendientes revisables. La API

@@ -1,5 +1,6 @@
 """El agente autonomo para el panel: el panel observa y ejecuta, aqui se decide y se guarda."""
 
+import copy
 import hashlib
 import threading
 import time
@@ -169,6 +170,10 @@ def _publico(
     }
     if ligero:
         return respuesta
+    # Mostrar una proyección reparada incluso en tareas históricas, sin escribir en GET.
+    e = copy.deepcopy(e)
+    autonomia.reparar_jerarquia(e)
+    cobertura = autonomia.cobertura(e)
     guardado = memoria.resumen(s, fila.curso)
     cerrado = fila.estado not in ("en_curso", "pausada")
     plan = autonomia.plan(e, fila.estado)
@@ -185,10 +190,11 @@ def _publico(
         "curso_url": fila.curso,
         "actividad_actual": (f"{numero} {actividad['nombre']}".strip() if actividad else None),
         "avance_agente": {
-            "inspeccionadas": sum(autonomia.evidencia_valida(a) for a in e["actividades"].values()),
-            "detectadas": len(e["actividades"]),
+            "inspeccionadas": cobertura["lecturas_distintas"],
+            "detectadas": cobertura["lecturas_detectadas"],
         },
-        "cobertura": autonomia.cobertura(e),
+        "cobertura": cobertura,
+        "ultima_revision": autonomia.resumen_medicion(e),
         "informe_final": plan[-1]["estado"] == autonomia.HECHA,
         "rendimiento": e.get("rendimiento", {}),
         "propuesta": e.get("propuesta"),
@@ -338,6 +344,8 @@ def reanudar(identificador: int, datos: Vista, request: Request):
         if fila.estado not in (*ABIERTOS, "detenida", "terminada_con_pendientes"):
             raise HTTPException(409, "Esa tarea ya termino")
         e = fila.datos
+        autonomia.reparar_jerarquia(e)
+        autonomia.iniciar_medicion(e)
         if fila.estado == "terminada_con_pendientes":
             if not autonomia.revisar_pendientes(e):
                 raise HTTPException(409, "No hay lecturas tecnicas autorizadas para revisar")
@@ -435,16 +443,18 @@ def ejecuciones(url: str, request: Request):
             .where(EjecucionAgente.curso == clave_curso(url))
             .order_by(EjecucionAgente.id.desc())
         )
-        return [
-            {
+        resultado = []
+        for fila in filas:
+            e = copy.deepcopy(fila.datos)
+            autonomia.reparar_jerarquia(e)
+            resultado.append({
                 "id": fila.id,
                 "estado": fila.estado,
                 "creado": fila.creado.isoformat(timespec="seconds"),
-                "version_inicio": fila.datos.get("version_inicio"),
-                "revisables": autonomia.cobertura(fila.datos)["revisables"],
-            }
-            for fila in filas
-        ]
+                "version_inicio": e.get("version_inicio"),
+                "revisables": autonomia.cobertura(e)["revisables"],
+            })
+        return resultado
 
 
 @router.get("/tareas/{identificador}")

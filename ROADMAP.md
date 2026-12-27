@@ -7,10 +7,13 @@
 2. 0.9.7: separar subpáginas detectadas, recuperación de lecturas autorizadas y
    evidencia de cobertura (implementada). Validar con Windows y Qwen3 real usando
    «Revisar pendientes», sin recrear la tarea ni repetir pruebas extensas.
-3. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
+3. 0.9.9: validar el conteo corregido y la recuperación de los dos bloqueos
+   de #7 con la medición de última revisión. No declarar aceptación con pruebas
+   simuladas; pendientes prácticas reales autorizadas, certificado y otros portales.
+4. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
    medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
-4. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
-5. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
+5. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
+6. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
 
 No se considera 1.0 liberada hasta que las verificaciones reales sean satisfactorias.
 

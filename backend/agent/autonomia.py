@@ -46,6 +46,7 @@ MAX_RESPUESTAS = 2  # por ejercicio
 MAX_BLOQUES = 500  # tope de seguridad; no detener a los 80 si sigue cambiando el contenido
 MAX_ESPERAS_AULA = 5  # espera acotada si el reproductor aún no aparece
 MAX_ESPERAS = 3  # lecturas de un reproductor que aun no ha pintado nada
+INICIO_REPRODUCTOR = r"^((begin|start) (lesson|course)|comenzar( la)? leccion)$"
 AVANZAR = r"^((begin|start) (lesson|course)|continue|comenzar( la)? leccion|continuar)$"
 # Las marcas de versiones anteriores daban por vista una portada: ya no cuentan
 RECORRIDA = "inspeccion_verificada"
@@ -54,7 +55,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.8"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.9"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -158,6 +159,109 @@ def descendientes(actividades: dict, url: str) -> list[str]:
 def evidencia_valida(a: dict) -> bool:
     dato = a.get("evidencia", {})
     return dato.get("esquema") == ESQUEMA_EVIDENCIA and dato.get("inspeccionada") is True
+
+
+def raiz_en_indice(url: str, raices) -> bool:
+    # Algunas aulas/fixtures tienen un nivel menos; un padre explícito por ruta
+    # es evidencia más fuerte que la profundidad del enlace.
+    return paginas.es_raiz_leccion(url) and not any(
+        paginas.base(url).startswith(u.rstrip("/") + "/") for u in raices if u != url
+    )
+
+
+def reparar_jerarquia(e: dict) -> None:
+    """Corrige marcas heredadas sin crear lecturas ni cambiar el progreso del aula."""
+    if e.get("nivel") != "repaso":
+        return
+    actividades = e.get("actividades", {})
+    raices = [u for u, a in actividades.items() if not a.get("tema") and not paginas.numero(u)]
+    for url, a in actividades.items():
+        raiz = paginas.raiz_leccion(url)
+        if not raiz:
+            continue
+        if raiz_en_indice(url, raices):
+            a.pop("tema", None)
+            a.pop("padre", None)
+            a.pop("pagina_pos", None)
+            if (a["estado"] == PERSONA and a.get("tipo") not in DE_PERSONA
+                    and a.get("nota", "").startswith("Tema pendiente")):
+                a.update(estado=PENDIENTE, nota="Leccion pendiente")
+        elif raiz in actividades and raiz != url:
+            # Solo la raíz real, nunca la lección actualmente abierta de otro capítulo.
+            a.update(tema=True, padre=raiz)
+            if (n := paginas.numero(url)) is not None:
+                a["pagina_pos"] = n
+    for url, a in actividades.items():
+        if not raiz_en_indice(url, raices) or a.get("tipo") in DE_PERSONA:
+            continue
+        hijos = [h for h, b in actividades.items() if b.get("padre") == url]
+        if hijos and any(paginas.numero(h) is not None for h in hijos):
+            a["agrupador"] = True
+        if not a.get("agrupador"):
+            continue
+        evidencia = a.get("evidencia", {})
+        if evidencia and evidencia.get("alcance") != "subpaginas_detectadas":
+            a["evidencia_anterior"] = a.pop("evidencia")
+        verificados = [actividades[h] for h in hijos if (
+            actividades[h]["estado"] == HECHA and evidencia_valida(actividades[h])
+        )]
+        if (hijos and len(verificados) == len(hijos) and not a.get("temas_sin_direccion")
+                and a["estado"] not in (PERSONA, PERMISO)
+                and e.get("esquema_evidencia") == ESQUEMA_EVIDENCIA):
+            # La evidencia agregada es una relación, no otra lectura del texto.
+            huellas = [h["evidencia"].get("huella") for h in verificados]
+            if all(huellas):
+                nota = f"Subpaginas verificadas: {len(hijos)}/{len(hijos)} detectadas"
+                huella = hashlib.sha256("|".join(huellas).encode()).hexdigest()[:24]
+                a.update(estado=HECHA, nota=nota, evidencia={
+                    "esquema": ESQUEMA_EVIDENCIA, "inspeccionada": True, "huella": huella,
+                    "alcance": "subpaginas_detectadas", "url": url,
+                })
+                a.pop("alcance_pagina", None)
+                continue
+        if a.get("evidencia", {}).get("alcance") == "subpaginas_detectadas":
+            a["evidencia_anterior"] = a.pop("evidencia")
+        if hijos:
+            if a["estado"] not in (PERSONA, PERMISO):
+                nota = f"Subpaginas verificadas: {len(verificados)}/{len(hijos)} detectadas"
+                a.update(estado=PENDIENTE, nota=nota)
+        else:
+            a.pop("agrupador", None)
+            if a["estado"] == HECHA and not evidencia_valida(a):
+                a.update(estado=BLOQUEADA, nota="Jerarquia anterior sin hijos verificables")
+
+
+def lecturas_distintas(e: dict) -> set[str]:
+    """Una página observada una vez: excluye la evidencia derivada del contenedor."""
+    return {
+        paginas.canonica(a["evidencia"].get("url") or url)
+        for url, a in e.get("actividades", {}).items()
+        if evidencia_valida(a) and not a.get("agrupador")
+        and a["evidencia"].get("alcance") != "subpaginas_detectadas"
+    }
+
+
+def iniciar_medicion(e: dict) -> None:
+    # No guardar texto de curso; solo identidad canónica de lecturas ya acreditadas.
+    anteriores = lecturas_distintas(e)
+    for url, a in e.get("actividades", {}).items():
+        dato = a.get("evidencia_anterior", {})
+        if (dato.get("esquema") == ESQUEMA_EVIDENCIA and dato.get("inspeccionada") is True
+                and dato.get("alcance") != "subpaginas_detectadas"):
+            anteriores.add(paginas.canonica(dato.get("url") or url))
+    e["ultima_revision"] = {
+        "antes": sorted(anteriores), "observadas": [], "pasos_inicio": e.get("pasos", 0),
+    }
+
+
+def resumen_medicion(e: dict) -> dict | None:
+    r = e.get("ultima_revision")
+    if not r:
+        return None
+    antes, observadas = set(r["antes"]), set(r["observadas"])
+    confirmadas = observadas & lecturas_distintas(e)
+    return {"nuevas": len(confirmadas - antes), "relecturas": len(confirmadas & antes),
+            "pasos": max(0, e.get("pasos", 0) - r["pasos_inicio"])}
 
 
 def preparar_evidencia(e: dict) -> None:
@@ -271,6 +375,7 @@ class Motor:
 
     def __init__(self, e: dict, sesion, ia, plataforma: str, curso: str):
         preparar_evidencia(e)
+        reparar_jerarquia(e)
         # Una orden preparada antes de cambiar la huella no puede verificarse con la nueva.
         previa = e.get("accion") or {}
         if previa.get("antes") and previa.get("verificador") != VERIFICADOR_MARCO:
@@ -373,7 +478,9 @@ class Motor:
                 cambio_texto = bool(objetivo) and (
                     firma_texto(objetivo[0]) != accion.get("texto_antes")
                 )
-                if hecho and (not objetivo or not despues or despues == accion["antes"]):
+                if hecho and not objetivo:
+                    hecho, motivo = False, "El marco objetivo ya no esta presente (sin verificar)"
+                elif hecho and (not despues or despues == accion["antes"]):
                     hecho, motivo = False, "El clic no cambio nada en el reproductor objetivo"
                 if hecho and accion["tipo"] == "expandir":
                     iguales = [
@@ -387,7 +494,7 @@ class Motor:
                     ]
                     if iguales and not any(c.expandido is True for c in iguales):
                         hecho, motivo = False, "La seccion objetivo sigue cerrada"
-                if hecho and re.match(r"^(begin|start|comenzar)", normalizar(accion["nombre"])):
+                if hecho and re.fullmatch(INICIO_REPRODUCTOR, normalizar(accion["nombre"])):
                     portada = [
                         c
                         for m in objetivo
@@ -427,6 +534,15 @@ class Motor:
                             "control": accion["control"],
                             "antes": accion["antes"],
                             "motivo": motivo[:200],
+                            "diagnostico": {
+                                "marco_presente": bool(objetivo),
+                                "huella_cambio": bool(despues and despues != accion["antes"]),
+                                "texto_cambio": cambio_texto,
+                                "control_visible": any(
+                                    c.nombre == accion["nombre"]
+                                    for m in objetivo for c in m.controles
+                                ),
+                            },
                         }
                     )
                     # Un componente obligatorio sin verificar no se convierte en lectura completa.
@@ -490,7 +606,7 @@ class Motor:
         if not x.href:
             return ""
         if paginas.numero(x.href) is not None:
-            return paginas.canonica(x.href) if x.tema else paginas.base(x.href)
+            return paginas.canonica(x.href) if x.tema and not x.es_leccion else paginas.base(x.href)
         return x.href
 
     def descubrir(self, o: Observacion) -> None:
@@ -506,6 +622,15 @@ class Motor:
         # Las evidencias historicas sirven de registro, no de prueba de que el indice y
         # los componentes de la version actual del curso sean identicos.
         # Se evita repetir dentro de la misma tarea, no se ocultan temas de una nueva.
+        reparar_jerarquia(self.e)
+        # El título explícito gana sobre un ancestro topics. Una raíz con marca ambigua
+        # se reconoce por ruta, pero no se toma su indicador como permiso para abrirla.
+        raices_observadas = {self._direccion(x) for x in enlaces if not x.tema or x.es_leccion}
+        raices_observadas.update(u for u, a in self.e["actividades"].items() if not a.get("tema"))
+        enlaces = [x.model_copy(update={"tema": False, "completada": (
+            x.completada if x.es_leccion else None
+        )}) if x.tema and (x.es_leccion or raiz_en_indice(x.href, raices_observadas)) else x
+                   for x in enlaces]
         raices_visibles = {self._direccion(x) for x in enlaces if not x.tema}
         for x in enlaces:
             if x.tipo == "documento":
@@ -548,6 +673,10 @@ class Motor:
                     a["capitulo_pos"] = x.capitulo_pos
                 if x.leccion_pos is not None:
                     a["leccion_pos"] = x.leccion_pos
+                if x.es_leccion or (not x.tema and paginas.es_raiz_leccion(url)):
+                    a.pop("tema", None)
+                    a.pop("padre", None)
+                    a.pop("pagina_pos", None)
                 if x.tema:
                     a["tema"] = True
                     if (n := paginas.numero(url)) is not None:
@@ -556,7 +685,7 @@ class Motor:
         if temas:
             padres: dict[str | None, list[str]] = {}
             for tema in temas:
-                raiz = paginas.base(tema)
+                raiz = paginas.raiz_leccion(tema) or paginas.base(tema)
                 if paginas.numero(tema) is not None and raiz in self.e["actividades"]:
                     padre = raiz
                     a = self.e["actividades"][raiz]
@@ -565,9 +694,11 @@ class Motor:
                             a["evidencia_anterior"] = evidencia
                         a.update(agrupador=True, estado=PENDIENTE,
                                  nota="Subpaginas detectadas: falta verificar su cobertura")
+                elif paginas.raiz_leccion(tema) and raiz != tema:
+                    padre = raiz if raiz in self.e["actividades"] and raiz != tema else None
                 else:
                     padre = self.clave_leccion(tema) or self.e["actividades"][tema].get("padre")
-                padre = padre or self.clave_leccion(o.url)
+                    padre = padre or self.clave_leccion(o.url)
                 if padre and self.e["actividades"].get(padre, {}).get("tipo") in DE_PERSONA:
                     self.e["actividades"][tema].update(
                         estado=PERSONA, nota="Subpagina de una evaluacion personal"
@@ -579,7 +710,7 @@ class Motor:
         raiz = paginas.base(o.url)
         if repaso and raiz in self.e["actividades"]:
             indefinidos = list(dict.fromkeys(
-                x.nombre for x in o.elementos if x.tema and x.nombre and (
+                x.nombre for x in o.elementos if x.tema and not x.es_leccion and x.nombre and (
                     not x.href or self._direccion(x) == raiz
                 )
             ))
@@ -797,6 +928,10 @@ class Motor:
                 "controles_confirmados": len(a.get("visto", {}).get("confirmados", [])),
                 "rutas_detectadas_leidas": len(a.get("visto", {}).get("rutas_leidas", {})),
             }
+            if (r := self.e.get("ultima_revision")) is not None:
+                identidad = paginas.canonica(o.url)
+                if identidad not in r["observadas"]:
+                    r["observadas"].append(identidad)
             partes = a.get("componentes", [])
             if visto := a.get("visto"):
                 a["nota"] = "; ".join(x for x in (
@@ -1509,24 +1644,39 @@ def jerarquia(e: dict) -> dict[str, str]:
 
 def cobertura(e: dict) -> dict:
     actividades = list(e["actividades"].values())
-    temas = [a for a in actividades if a.get("tema")]
+    raices_conocidas = [u for u, a in e["actividades"].items() if not a.get("tema")]
+    temas = [a for u, a in e["actividades"].items()
+             if a.get("tema") and not raiz_en_indice(u, raices_conocidas)]
+    raices = [a for u, a in e["actividades"].items()
+              if not a.get("tema") or raiz_en_indice(u, raices_conocidas)]
     sin_indice = [a for a in actividades if (
         a.get("alcance_pagina") == "pagina_visible_sin_indice" and not a.get("agrupador")
     ) or a.get("temas_sin_direccion")]
     return {
-        "lecciones_detectadas": len(actividades) - len(temas),
+        "lecciones_detectadas": len(raices),
         "lecciones_verificadas": sum(
-            not a.get("tema") and a["estado"] == HECHA and evidencia_valida(a)
+            a["estado"] == HECHA and evidencia_valida(a)
             and not a.get("temas_sin_direccion")
             and a.get("alcance_pagina") != "pagina_visible_sin_indice"
-            for a in actividades
+            for a in raices
+        ),
+        "lecturas_distintas": len(lecturas_distintas(e)),
+        "lecturas_detectadas": sum(not a.get("agrupador") for a in actividades),
+        "bloqueos_tecnicos": sum(a["estado"] == BLOQUEADA for a in actividades),
+        "personales": sum(a["estado"] in (PERSONA, PERMISO) for a in actividades),
+        "pendientes_no_completadas": sum(
+            a["estado"] == PENDIENTE and a.get("completada") is not True
+            and not a.get("agrupador") for a in raices
+        ),
+        "practicas_resueltas": sum(
+            x["estado"] == "correcto" for x in e.get("ejercicios", {}).values()
         ),
         "subpaginas_detectadas": len(temas),
         "subpaginas_inspeccionadas": sum(evidencia_valida(a) for a in temas),
         "sin_indice_confirmado": len(sin_indice),
         "temas_sin_direccion": sum(len(a.get("temas_sin_direccion", [])) for a in actividades),
-        "cuestionarios_personales": sum(a.get("tipo") == "cuestionario" for a in actividades),
-        "examenes_personales": sum(a.get("tipo") == "evaluacion_final" for a in actividades),
+        "cuestionarios_personales": sum(a.get("tipo") == "cuestionario" for a in raices),
+        "examenes_personales": sum(a.get("tipo") == "evaluacion_final" for a in raices),
         "revisables": sum(revisable(a) for a in actividades) if e.get("nivel") == "repaso" else 0,
     }
 
@@ -1607,10 +1757,14 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
     lineas.append(
         f"Cobertura del indice: {c['lecciones_detectadas']} lecciones; "
         f"{c['subpaginas_inspeccionadas']}/{c['subpaginas_detectadas']} subpaginas inspeccionadas; "
+        f"{c['lecturas_distintas']} lecturas distintas (sin contenedores); "
         f"{c['sin_indice_confirmado']} lecciones con indice incompleto. "
         f"{c['cuestionarios_personales']} cuestionarios y "
         f"{c['examenes_personales']} examenes personales."
     )
+    if r := resumen_medicion(e):
+        lineas.append(f"Ultima revision: {r['nuevas']} lecturas nuevas, "
+                      f"{r['relecturas']} relecturas, {r['pasos']} pasos.")
     if historico:
         lineas.append("Ejecucion historica: las marcas anteriores no prueban una inspeccion.")
     if e["bloqueo"]:

@@ -24,6 +24,7 @@ class Elemento(BaseModel):
     valor: str | None = Field(None, max_length=20)
     grupo: str = Field("", max_length=200)  # rotulo del desplegable que lo contiene
     tema: bool = False  # tema dentro de una leccion: solo se ve con ella abierta
+    es_leccion: bool = False  # título explícito en el índice
     completada: bool | None = None  # marca de la propia plataforma; None si no la muestra
 
 

@@ -2,7 +2,15 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.8 (historial de ejecuciones)
+## Versión actual: 0.9.9 (evidencia y panel compacto)
+
+La vista principal presenta lecturas distintas, cobertura, bloqueos, prácticas
+verificadas, evaluaciones personales y el resultado desde la última reanudación.
+El informe y los registros se consultan en «Detalles avanzados». Una lectura
+con evidencia nueva no significa aprendizaje ni progreso oficial. Reutiliza la
+#7 y revisa solo sus pendientes; los contadores corregidos ya aparecen al abrirla.
+
+### Historial de ejecuciones (0.9.8)
 
 En el panel, «Ejecuciones del curso» permite seleccionar una tarea anterior.
 Si está terminada parcialmente y tiene lecturas revisables, pulsa «Revisar
