@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.9.4 - 2026-12-27 (estabilización previa a 1.0)
+
+- Las acciones sobre un reproductor solo cuentan después de comprobar el efecto en el marco
+  objetivo. Un clic fallido, un marco desaparecido o una modificación de otro marco dejan
+  evidencia del fallo, no de éxito. Las instrucciones de portada no cuentan como lectura.
+- Se conservan las marcas históricas, pero ninguna marca de una ejecución anterior omite una
+  lección de una tarea nueva. Las tareas antiguas que se reanuden revalidan las marcas antiguas.
+- Los temas visibles se ordenan por su padre; una página inspeccionada con hijos pendientes
+  no figura como una lección íntegramente resuelta en el panel. Al final se revisan los menús
+  conocidos que siguen cerrados, también en repaso.
+- El informe distingue final y provisional; las actividades pendientes, ejercicios sin veredicto
+  y documentos pendientes no se presentan como finalización. Avance interno separado del oficial.
+- Una planificación tardía no reactiva una tarea pausada o detenida. Se conserva la pestaña
+  inicial del aula HTTPS para evitar duplicar una sesión SCORM; trabaja en esa pestaña sin
+  traerla al frente. En el ensayo se conserva la pestaña aparte.
+- Sin cambios de las políticas por plataforma, de dependencias ni del esquema SQLite.
+  La evidencia se refiere solo a componentes y descendientes observados, no a todo el curso.
+- Las pruebas dirigidas pasan en Linux. La suite de navegador queda pendiente: no hay
+  Chromium ejecutable compatible en el entorno y su descarga devuelve HTTP 403.
+  No se ha probado en Windows, con Qwen3 real ni en un portal activo.
+
+
 ## 0.9.3 - 2026-12-27
 
 Causas encontradas en la ejecucion real (agent_run 5 de `data/certiagent.db`):

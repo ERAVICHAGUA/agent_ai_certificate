@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -77,11 +77,18 @@ def _lanzar(request: Request, identificador: int, datos: Vista, previo: Paso | N
             salida["error"] = error
             with Session(motor) as s:
                 fila = _fila(s, identificador)
-                fila.datos["bloqueo"] = f"Fallo interno: {error}"[:200]
-                fila.datos["accion"] = None
-                fila.estado = "bloqueada"
-                flag_modified(fila, "datos")
-                s.commit()
+                if fila.estado == "en_curso":
+                    fila.datos["bloqueo"] = f"Fallo interno: {error}"[:200]
+                    fila.datos["accion"] = None
+                    s.execute(
+                        update(EjecucionAgente)
+                        .where(
+                            EjecucionAgente.id == identificador,
+                            EjecucionAgente.estado == "en_curso",
+                        )
+                        .values(estado="bloqueada", datos=fila.datos)
+                    )
+                    s.commit()
 
     with turnos.cerrojo:
         if turnos.ocupado(identificador):
@@ -131,16 +138,23 @@ def _publico(s: Session, fila: EjecucionAgente, accion: dict | None = None) -> d
     e = fila.datos
     guardado = memoria.resumen(s, fila.curso)
     cerrado = fila.estado not in ("en_curso", "pausada")
-    plan = autonomia.plan(e)
-    if cerrado:
-        plan[-1]["estado"] = autonomia.HECHA
+    plan = autonomia.plan(e, fila.estado)
+    actual = e.get("actual")
+    actividad = e.get("actividades", {}).get(actual, {})
+    numero = autonomia.jerarquia(e).get(actual, "")
     return {
         "id": fila.id,
         "estado": fila.estado,
         "objetivo": fila.objetivo,
         "plataforma": fila.plataforma,
         "curso": e["curso_titulo"],
-        "accion": accion,
+        "accion": accion if fila.estado == "en_curso" else None,
+        "actividad_actual": (f"{numero} {actividad['nombre']}".strip() if actividad else None),
+        "avance_agente": {
+            "inspeccionadas": sum(autonomia.evidencia_valida(a) for a in e["actividades"].values()),
+            "detectadas": len(e["actividades"]),
+        },
+        "informe_final": plan[-1]["estado"] == autonomia.HECHA,
         "orden": e.get("orden", 0),
         "capturar": politicas.permite(e.get("inicio", ""), "capturar"),
         "pensando": False,
@@ -192,20 +206,37 @@ def _avanzar(s: Session, fila: EjecucionAgente, datos: Vista, previo: Paso | Non
                           ("planificado", False), ("objetivo", fila.objetivo)):  # fmt: skip
         fila.datos.setdefault(clave_, valor)  # tareas guardadas por la 0.7.0
     if PARADA.exists():
-        fila.estado = "detenida"
+        estado = "detenida"
         fila.datos["bloqueo"] = "Parada de emergencia activa (reanudar.bat la quita)"
         fila.datos["accion"] = None
     else:
         if previo:
             agente.verificar(previo.hecho, previo.motivo, datos.observacion, datos.marcos)
-        accion, fila.estado = agente.paso(datos.observacion, datos.marcos)
+        accion, estado = agente.paso(datos.observacion, datos.marcos)
         if accion:
             fila.datos["orden"] = fila.datos.get("orden", 0) + 1
-        _documentos(agente)
-    flag_modified(fila, "datos")
+        if not PARADA.exists():
+            _documentos(agente)
+        if (
+            estado == "terminada"
+            and fila.datos["metas"]["documentos"]
+            and any(d["estado"] != autonomia.HECHA for d in fila.datos["documentos"].values())
+        ):
+            estado = "terminada_con_pendientes"
+        if PARADA.exists():
+            estado, accion = "detenida", None
+            fila.datos.update(accion=None, bloqueo="Parada de emergencia activa")
+    # No reactivar una tarea que la persona pauso o detuvo mientras Qwen pensaba.
+    # La condicion se evalua en SQLite al guardar, no antes de la llamada lenta.
+    s.execute(
+        update(EjecucionAgente)
+        .where(EjecucionAgente.id == fila.id, EjecucionAgente.estado == "en_curso")
+        .values(estado=estado, datos=fila.datos)
+        .execution_options(synchronize_session=False)
+    )
     s.commit()
-    s.refresh(fila, ["estado"])  # pudieron pausar o detener mientras el modelo pensaba
-    return _publico(s, fila, accion)
+    s.refresh(fila)
+    return _publico(s, fila, accion if fila.estado == "en_curso" else None)
 
 
 def _fila(s: Session, identificador: int) -> EjecucionAgente:

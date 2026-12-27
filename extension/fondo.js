@@ -77,6 +77,8 @@ async function turno({ id, tabId }) {
   if (t.estado !== 'en_curso') { await avisar(t); await soltar(); return false; }
   chrome.power.requestKeepAwake('system'); // que el equipo no se duerma a mitad
   let resultado = { hecho: true, motivo: '' };
+  // La orden pudo llegar justo despues de que se pulsara Pausar/Detener.
+  if ((await leer()).tarea?.id !== id) return false;
   if (t.accion) {
     const marca = id + ':' + t.orden;
     if ((await leer()).orden === marca) {
@@ -84,6 +86,7 @@ async function turno({ id, tabId }) {
       resultado = { hecho: null, motivo: '' };
     } else {
       await chrome.storage.local.set({ orden: marca });
+      if ((await leer()).tarea?.id !== id) return false;
       resultado = await hacer(tabId, t.accion);
     }
   }

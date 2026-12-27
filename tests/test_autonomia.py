@@ -249,8 +249,8 @@ def test_una_segunda_tarea_recorre_los_temas_que_faltaron(base):
     agente = motor_de(base, o, nivel="repaso")
     agente.paso(o, [])
     assert agente.e["actividades"][uno]["estado"] == "pendiente"
-    # solo lo recorrido entero se omite
+    # El dato historico no prueba que todos los hijos se descubrieron.
     memoria.guardar(base, "revisada", "Linux Foundation", ENSAYO, uno, "ok")
     otra = motor_de(base, o, nivel="repaso")
     otra.paso(o, [])
-    assert otra.e["actividades"][uno]["estado"] == "hecha"
+    assert otra.e["actividades"][uno]["estado"] == "pendiente"

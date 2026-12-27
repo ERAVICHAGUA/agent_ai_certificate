@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 CATEGORIAS = {
     "experiencia": ("accion", "resultado"),
     "conocimiento": ("leccion", "concepto", "documento", "captura"),
-    "estado": ("estructura", "recorrida"),
+    "estado": ("estructura", "recorrida", "revisada", "inspeccion_verificada"),
     "error": ("error",),
     "estrategia": ("estrategia",),
 }

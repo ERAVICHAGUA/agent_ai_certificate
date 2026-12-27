@@ -47,13 +47,18 @@ MAX_BLOQUES = 80  # pulsaciones dentro del reproductor de una leccion
 MAX_ESPERAS = 3  # lecturas de un reproductor que aun no ha pintado nada
 AVANZAR = r"^((begin|start) (lesson|course)|continue|comenzar( la)? leccion|continuar)$"
 # Las marcas de versiones anteriores daban por vista una portada: ya no cuentan
-RECORRIDA = "revisada"
+RECORRIDA = "inspeccion_verificada"
+ESQUEMA_EVIDENCIA = 1
 # Controles de un video: no son menus del curso
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.3"  # los fallos de versiones anteriores no condicionan a esta
-PORTADA = 800  # menos caracteres que esto puede ser solo la portada
+VERSION = "0.9.4"  # los fallos de versiones anteriores no condicionan a esta
+PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
+TEXTO_PORTADA = (
+    r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
+    r"\b(begin lesson|start lesson|comenzar la leccion|iniciar leccion)\b"
+)
 CAPTURAS = config.RAIZ / "data" / "capturas"
 # Tipos que nunca se abren solos
 DE_PERSONA = {"evaluacion_final", "cuestionario", "administrativa"}
@@ -104,8 +109,57 @@ def permisos_pendientes(e: dict) -> list[str]:
 
 def huella_marcos(marcos) -> str:
     """Lo que se ve dentro del reproductor, para saber si un clic cambio algo."""
-    visto = [(m.texto, [(c.nombre, c.expandido, c.ancla) for c in m.controles]) for m in marcos]
+    visto = [
+        (m.origen, m.marco, m.texto, [
+            (c.nombre, c.expandido, c.ancla, c.actual, c.deshabilitado) for c in m.controles
+        ])
+        for m in marcos
+    ]  # fmt: skip
     return hashlib.sha256(repr(visto).encode()).hexdigest()[:16] if marcos else ""
+
+
+def vistas_marco(marcos, marco, origen):
+    """Solo la vista objetivo cuenta como prueba del efecto de un clic."""
+    return [m for m in marcos if m.marco == marco and m.origen == origen]
+
+
+def descendientes(actividades: dict, url: str) -> list[str]:
+    """Un padre puede tener hijos explicitos aunque no compartan ruta."""
+    vistos = {url}
+    while True:
+        nuevos = {
+            u
+            for u, a in actividades.items()
+            if u not in vistos and (a.get("padre") in vistos or u.startswith(url.rstrip("/") + "/"))
+        }
+        if not nuevos:
+            return [u for u in actividades if u in vistos and u != url]
+        vistos.update(nuevos)
+
+
+def evidencia_valida(a: dict) -> bool:
+    dato = a.get("evidencia", {})
+    return dato.get("esquema") == ESQUEMA_EVIDENCIA and dato.get("inspeccionada") is True
+
+
+def preparar_evidencia(e: dict) -> None:
+    """No confiar en los contadores de clics ni marcas HECHA de tareas antiguas."""
+    if e.get("esquema_evidencia") == ESQUEMA_EVIDENCIA:
+        return
+    for a in e.get("actividades", {}).values():
+        a.pop("visto", None)
+        a.pop("evidencia", None)
+        if a.get("estado") == HECHA:
+            a.update(
+                estado=PENDIENTE,
+                intentos=0,
+                esperas=0,
+                nota="Revalidar: sin evidencia de inspeccion en la version anterior",
+            )
+    # No se reutiliza una orden de reproductor de una version que no la podia verificar.
+    if (e.get("accion") or {}).get("antes"):
+        e["accion"] = None
+    e["esquema_evidencia"] = ESQUEMA_EVIDENCIA
 
 
 def componente(texto: str) -> str:
@@ -126,6 +180,7 @@ def nombre_curso(o: Observacion) -> str:
 
 def nuevo_estado(objetivo: str, o: Observacion, nivel: str, motivo: str) -> dict:
     return {
+        "esquema_evidencia": ESQUEMA_EVIDENCIA,
         "metas": objetivos(objetivo),
         "nivel": nivel,
         "motivo": motivo,
@@ -158,6 +213,7 @@ class Motor:
     """Un paso del agente sobre el estado `e`. `sesion` es la base de datos abierta."""
 
     def __init__(self, e: dict, sesion, ia, plataforma: str, curso: str):
+        preparar_evidencia(e)
         self.e, self.s, self.ia = e, sesion, ia
         self.plataforma, self.curso = plataforma, curso
         self.captura: str | None = None  # imagen de la pestana, en base64
@@ -239,10 +295,62 @@ class Motor:
             iguales = [x for x in o.elementos if x.nombre == accion["nombre"]]
             if iguales and not any(x.expandido for x in iguales):
                 hecho, motivo = False, "La pagina sigue igual"
-        if hecho and accion.get("antes") and accion["antes"] == huella_marcos(marcos):
-            hecho, motivo = False, "El clic no cambio nada en el reproductor"
-            if a := self.e["actividades"].get(accion["destino"]):
-                a.get("visto", {}).get("hechos", []).append(accion["control"])
+        if accion.get("antes"):
+            a = self.e["actividades"].get(accion["destino"])
+            if a is not None:
+                visto = a.get("visto", {})
+                objetivo = vistas_marco(marcos, accion.get("marco"), accion.get("origen_marco"))
+                despues = huella_marcos(objetivo)
+                cambio_texto = bool(objetivo) and (
+                    hashlib.sha256(objetivo[0].texto.encode()).hexdigest()
+                    != accion.get("texto_antes")
+                )
+                if hecho and (not objetivo or not despues or despues == accion["antes"]):
+                    hecho, motivo = False, "El clic no cambio nada en el reproductor objetivo"
+                if hecho and accion["tipo"] == "expandir":
+                    iguales = [
+                        c
+                        for m in objetivo
+                        for c in m.controles
+                        if c.nombre == accion["nombre"] and c.ref == accion["ref"]
+                    ]
+                    if iguales and not any(c.expandido is True for c in iguales):
+                        hecho, motivo = False, "La seccion objetivo sigue cerrada"
+                if hecho and re.match(r"^(begin|start|comenzar)", normalizar(accion["nombre"])):
+                    portada = [
+                        c
+                        for m in objetivo
+                        for c in m.controles
+                        if c.nombre == accion["nombre"] and not c.deshabilitado
+                    ]
+                    if portada:
+                        hecho, motivo = False, "La portada sigue mostrando el boton de inicio"
+                if hecho and self.clave(o.url) != accion["destino"]:
+                    hecho, motivo = False, "La actividad cambio antes de verificar el clic"
+                if hecho:
+                    clave = accion["contador"]
+                    visto[clave] = visto.get(clave, 0) + 1
+                    if accion.get("persistente"):
+                        visto.setdefault("hechos", []).append(accion["control"])
+                    visto.setdefault("confirmados", []).append(
+                        {
+                            "control": accion["control"],
+                            "tipo": clave,
+                            "antes": accion["antes"],
+                            "despues": despues,
+                            "cambio_texto": cambio_texto,
+                        }
+                    )
+                else:
+                    visto.setdefault("fallidos", []).append(
+                        {
+                            "control": accion["control"],
+                            "antes": accion["antes"],
+                            "motivo": motivo[:200],
+                        }
+                    )
+                    # Un componente obligatorio sin verificar no se convierte en lectura completa.
+                    a.update(estado=BLOQUEADA, nota=f"Componente no verificado: {motivo}"[:200])
         if tipo == "responder":
             hecho, motivo = self._corregir(accion, hecho, motivo, o)
         self.e["fallos"] = 0 if hecho else self.e["fallos"] + 1
@@ -285,6 +393,8 @@ class Motor:
             {"ejercicio": dato["enunciado"], "estado": dato["estado"],
              "intentos": len(dato["probadas"])},
         )  # fmt: skip
+        if dato["estado"] != "correcto":
+            return False, "La pagina no confirmo que la respuesta fuera correcta"
         return True, ""
 
     # --- percibir ---
@@ -299,13 +409,9 @@ class Motor:
         nuevas = 0
         temas: list[str] = []
         repaso = self.e["nivel"] == "repaso"
-        ya_leidas = set(
-            self.s.scalars(
-                select(Memoria.actividad).where(
-                    Memoria.curso == self.curso, Memoria.tipo == RECORRIDA
-                )
-            )
-        )
+        # Las evidencias historicas sirven de registro, no de prueba de que el indice y
+        # los componentes de la version actual del curso sean identicos.
+        # Se evita repetir dentro de la misma tarea, no se ocultan temas de una nueva.
         for x in enlaces:
             if x.tipo == "documento":
                 self.e["documentos"].setdefault(x.href, {"nombre": x.nombre, "estado": PENDIENTE})
@@ -325,21 +431,24 @@ class Motor:
                     "tipo": clasificar(limpio).tipo,
                 }  # fmt: skip
                 a = self.e["actividades"][x.href]
-                if x.href in ya_leidas:
-                    a.update(estado=HECHA, nota="Ya recorrida en una tarea anterior")
-                elif repaso and a["tipo"] in DE_PERSONA:
+                if repaso and a["tipo"] in DE_PERSONA:
                     a.update(estado=PERSONA, nota=MOTIVO_PERSONA[a["tipo"]])
                 elif repaso and x.tema and x.completada is not True:
                     # abrirlo lo daria por visto: se recorre al estudiarlo
                     a.update(estado=PERSONA, nota="Tema pendiente: abrelo al estudiarlo")
                 nuevas += 1
-                if repaso and x.tema:
-                    a["tema"] = True
-                    temas.append(x.href)
             elif indice and x.grupo:
                 self.e["actividades"][x.href]["grupo"] = x.grupo
-        if temas:  # justo detras de su leccion, en el orden del indice
-            self._ordenar_temas(temas, self.clave_leccion(o.url))
+            if indice and repaso and x.tema and x.href in self.e["actividades"]:
+                self.e["actividades"][x.href]["tema"] = True
+                temas.append(x.href)
+        if temas:  # tambien recoge los ya conocidos: no invierte los recien descubiertos
+            padres: dict[str | None, list[str]] = {}
+            for tema in temas:
+                padre = self.clave_leccion(tema) or self.e["actividades"][tema].get("padre")
+                padres.setdefault(padre or self.clave_leccion(o.url), []).append(tema)
+            for padre, hijos in padres.items():
+                self._ordenar_temas(list(dict.fromkeys(hijos)), padre)
         if nuevas:
             self.guardar(
                 "estructura", o.url,
@@ -355,6 +464,14 @@ class Motor:
 
     def _ordenar_temas(self, temas: list[str], leccion: str | None) -> None:
         actividades = self.e["actividades"]
+        # Mantener hijos antes descubiertos aunque el portal oculte temporalmente una parte.
+        previos = [
+            u
+            for u, a in actividades.items()
+            if a.get("padre") == leccion and a.get("tema") and u not in temas
+        ]
+        if leccion is not None:
+            temas = temas + previos
         orden = [u for u in actividades if u not in temas]
         sitio = orden.index(leccion) + 1 if leccion in orden else len(orden)
         for u in temas:
@@ -425,6 +542,15 @@ class Motor:
             if politicas.permite(o.url, "capturar"):
                 self.capturar(url)
             a.update(estado=HECHA, nota=nota)
+            a["evidencia"] = {
+                "esquema": ESQUEMA_EVIDENCIA,
+                "inspeccionada": True,
+                "url": o.url,
+                "fuente": fuente,
+                "caracteres": len(texto),
+                "huella": hashlib.sha256(texto.encode()).hexdigest()[:24],
+                "controles_confirmados": len(a.get("visto", {}).get("confirmados", [])),
+            }
             partes = a.get("componentes", [])
             if visto := a.get("visto"):
                 a["nota"] = "; ".join(x for x in (
@@ -506,14 +632,16 @@ class Motor:
         return None
 
     def _solo_portada(self, a: dict, texto: str, con_reproductor: bool = False) -> bool:
-        """El modelo comprueba lo leido. Solo puede frenar lecturas cortas."""
+        """Una portada o un fallo no se convierten en contenido tras pulsar un boton."""
         recorrido = a.get("visto", {})
+        if recorrido.get("fallidos") or re.search(TEXTO_PORTADA, normalizar(texto)):
+            return True
         if (
             con_reproductor
             and len(texto) < PORTADA
-            and not (recorrido.get("bloques") or recorrido.get("desplegados"))
+            and not any(c.get("cambio_texto") for c in recorrido.get("confirmados", []))
         ):
-            return True  # dentro de un reproductor, tan poco texto no confirma una lectura
+            return True
         if not self.ia:
             return False
         pregunta = (
@@ -522,7 +650,7 @@ class Motor:
         )
         opciones = ["Contenido de la leccion", "Solo portada, menu o instrucciones para empezar"]
         i = self.preguntar_al_modelo(pregunta, opciones, f"Verificacion de «{a['nombre']}»", False)
-        return i == 1 and len(texto) < PORTADA and not a.get("visto", {}).get("bloques")
+        return i == 1
 
     def _video(self, a: dict, o: Observacion) -> str:
         """Que se sabe del video de la leccion. Nunca se reproduce."""
@@ -597,7 +725,9 @@ class Motor:
             for m in marcos:
                 for x in m.controles:
                     nombre = normalizar(x.nombre).strip()
-                    marca = x.ancla or f"{x.nombre}|{x.ref}"
+                    marca = f"{m.origen}|{m.marco}|" + (
+                        x.ancla or x.controla or f"{x.nombre}|{x.ref}"
+                    )
                     if x.deshabilitado or marca in visto["hechos"]:
                         continue
                     ajeno = re.search(f"{AJENOS}|{MENU}|{DE_VIDEO}", nombre)
@@ -615,13 +745,21 @@ class Motor:
                             estado=BLOQUEADA, nota="Reproductor demasiado largo: queda a medias"
                         )
                         return None
-                    visto[clave] += 1
-                    # «Continuar» sin ancla reaparece en cada bloque: no se marca
-                    if tipo == "expandir" or x.ancla:
-                        visto["hechos"].append(marca)
+                    # La propuesta no cuenta como clic ni como inspeccion. Solo verificar()
+                    # registra una confirmacion una vez que cambio el marco correcto.
+                    h = huella_marcos([m])
                     accion = self._accion(tipo, x, f"{verbo} «{x.nombre}» en {a['nombre']}", url)
-                    extra = {"marco": m.marco, "href": None, "huella": f"{largo}|{marca}",
-                             "antes": huella_marcos(marcos), "control": marca}  # fmt: skip
+                    extra = {
+                        "marco": m.marco,
+                        "origen_marco": m.origen,
+                        "href": None,
+                        "huella": f"{h}|{marca}",
+                        "antes": h,
+                        "texto_antes": hashlib.sha256(m.texto.encode()).hexdigest(),
+                        "control": marca,
+                        "contador": clave,
+                        "persistente": tipo == "expandir" or bool(x.ancla),
+                    }
                     return accion | extra | ({"ancla": x.ancla} if subtemas else {})
         if not visto["caracteres"] and visto["esperas"] < MAX_ESPERAS:
             visto["esperas"] += 1
@@ -674,7 +812,7 @@ class Motor:
             dato.update(estado="sin_resolver", motivo=motivo)
             self.anotar(f"Ejercicio pendiente ({motivo}): {x.enunciado[:80]}", o.url, error=True)
         mios = [d for k, d in self.e["ejercicios"].items() if k.startswith(f"{o.url}|")]
-        falta = [d for d in mios if d["estado"] == "sin_resolver"]
+        falta = [d for d in mios if d["estado"] != "correcto"]
         a.update(
             estado=PERSONA if falta else HECHA,
             nota=f"{len(falta)} ejercicios sin resolver" if falta else "Practica resuelta",
@@ -748,7 +886,13 @@ class Motor:
                 a["intentos"] += 1
                 if a["intentos"] >= MAX_INTENTOS:
                     a.update(estado=BLOQUEADA, nota="No avanzo tras varios intentos")
-                continue
+                    continue
+                return {
+                    "tipo": "observar",
+                    "texto": "Verificar actividad abierta",
+                    "destino": url,
+                    "huella": f"actual {a['intentos']}",
+                }
             if url in enlaces and a["intentos"] < MAX_INTENTOS:
                 candidatas.append((url, a, enlaces[url]))
                 break
@@ -764,14 +908,17 @@ class Motor:
             return None
         return self._turno(o, candidatas)
 
-    def _cerrados(self, o: Observacion) -> list[Elemento]:
+    def _cerrados(self, o: Observacion, incluye_agotados: bool = False) -> list[Elemento]:
         return [
             x for x in o.elementos
             if x.expandido is False and not (x.href or x.formulario or x.deshabilitado)
             and re.search(f"{INDICE}|{MENU}|{CAPITULO}", normalizar(x.nombre))
             and not re.search(f"{AJENOS}|{DE_VIDEO}", normalizar(x.nombre))
             # el indice se vuelve a cerrar al cambiar de leccion: se permite reabrirlo
-            and self.e["desplegados"].count(f"{o.url}|{x.nombre}") < MAX_REPETIDA
+            and (
+                incluye_agotados
+                or self.e["desplegados"].count(f"{o.url}|{x.nombre}") < MAX_REPETIDA
+            )
         ]  # fmt: skip
 
     def _abrir(self, candidata: tuple, quien: str, motivo: str) -> dict:
@@ -824,7 +971,7 @@ class Motor:
                 a.update(estado=BLOQUEADA, nota=f"Saltada por el modelo: {t.motivo}"[:200])
                 self.anotar(f"Saltada: {a['nombre']}", url, error=True)
                 resto = [c for c in candidatas if c[0] != url]
-                return self._abrir(resto[0], "regla", "") if resto else None
+                return self._abrir(resto[0], "regla", "") if resto else self._siguiente_actividad(o)
             if t.herramienta == "pedir_persona":  # se apunta y se sigue con lo demas
                 url, a, _ = candidatas[0]
                 a.update(estado=PERSONA, nota=f"El modelo pide que la revises: {t.motivo}"[:200])
@@ -913,7 +1060,11 @@ class Motor:
             e["bloqueo"] = (
                 f"{sin_abrir} sin completar: abrirlas las marcaria como vistas, quedan para ti"
             )
-        pendientes = estados & {BLOQUEADA, PERSONA, PERMISO} or sin_abrir
+        pendientes = (
+            estados & {PENDIENTE, BLOQUEADA, PERSONA, PERMISO}
+            or sin_abrir
+            or e.get("indice_incompleto")
+        )
         return None, "terminada_con_pendientes" if pendientes else "terminada"
 
     def tope(self) -> int:
@@ -936,14 +1087,30 @@ class Motor:
         return True
 
     def _cerrar_recorridas(self, visto: str) -> None:
-        """Marca como recorrida una leccion solo cuando ella y todos sus temas estan hechos."""
+        """Guarda evidencia de paginas inspeccionadas y sus descendientes conocidos."""
         actividades = self.e["actividades"]
         url = self.clave(visto)
-        for u in {url, *[p for p in actividades if url.startswith(p + "/")]}:
-            a = actividades.get(u)
-            temas = [t for p, t in actividades.items() if p.startswith(u + "/")]
-            if a and a["estado"] == HECHA and all(t["estado"] == HECHA for t in temas):
-                self.guardar(RECORRIDA, u, "ok")
+        for u in actividades:
+            if u != url and url not in descendientes(actividades, u):
+                continue
+            hijos = descendientes(actividades, u)
+            conjunto = [u, *hijos]
+            if all(
+                actividades[x]["estado"] == HECHA and evidencia_valida(actividades[x])
+                for x in conjunto
+            ):
+                self.guardar(
+                    RECORRIDA,
+                    u,
+                    {
+                        "esquema": ESQUEMA_EVIDENCIA,
+                        "alcance": "descendientes_conocidos",
+                        "paginas": [
+                            {"url": x, "huella": actividades[x]["evidencia"]["huella"]}
+                            for x in conjunto
+                        ],
+                    },
+                )
 
     def _decidir(self, o: Observacion, marcos: list[TextoMarco]) -> dict | None:
         e = self.e
@@ -958,6 +1125,7 @@ class Motor:
             if accion := self._desplegar(o):
                 return accion
         self.descubrir(o)
+        e["actual"] = self.clave(o.url)
         self._planificar()
         if e["pausa_pedida"]:
             return None
@@ -967,9 +1135,12 @@ class Motor:
             return accion
         if accion := self._siguiente_actividad(o):
             return accion
-        # Puede haber capitulos aun cerrados con lecciones sin descubrir
-        if e["nivel"] == "navegar" and (accion := self._desplegar(o)):
+        # Puede haber capitulos aun cerrados con lecciones sin descubrir, tambien en repaso.
+        if e["nivel"] in ("navegar", "repaso") and (accion := self._desplegar(o)):
             return accion
+        e["indice_incompleto"] = bool(self._cerrados(o, incluye_agotados=True))
+        if e["indice_incompleto"]:
+            e["bloqueo"] = "Hay partes del indice que no se pudieron desplegar y verificar"
         return None
 
 
@@ -990,7 +1161,7 @@ def jerarquia(e: dict) -> dict[str, str]:
     return numeros
 
 
-def plan(e: dict) -> list[dict]:
+def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
     """El plan vigente, tal como se deduce del estado."""
     pasos = [{"texto": "Identificar el curso y abrir su indice",
               "estado": HECHA if e["actividades"] else PENDIENTE}]  # fmt: skip
@@ -1000,13 +1171,37 @@ def plan(e: dict) -> list[dict]:
         estado = a["estado"]
         if e["nivel"] not in ("navegar", "repaso") and estado == PENDIENTE:
             estado = PERSONA
-        pasos.append({"texto": donde + a["nombre"], "estado": estado, "nota": a["nota"]})
+        nota = a["nota"]
+        hijos = descendientes(e["actividades"], url)
+        pendientes_hijos = sum(e["actividades"][h]["estado"] != HECHA for h in hijos)
+        if estado == HECHA and pendientes_hijos:
+            estado = PENDIENTE
+            nota = f"Pagina inspeccionada; {pendientes_hijos} subtemas pendientes. {nota}".strip()
+        pasos.append(
+            {
+                "texto": donde + a["nombre"],
+                "estado": estado,
+                "nota": nota,
+                "inspeccionada": evidencia_valida(a),
+            }
+        )
     if e["metas"]["documentos"]:
         pasos += [{"texto": f"Guardar «{d['nombre']}»", "estado": d["estado"]}
                   for d in e["documentos"].values()]  # fmt: skip
-    abiertas = any(a["estado"] != HECHA for a in e["actividades"].values())
-    final = "Informe provisional (quedan pendientes)" if abiertas else "Informe final"
-    pasos.append({"texto": final, "estado": PENDIENTE})
+    abiertas = not e["actividades"] or any(
+        a["estado"] not in (HECHA, OMITIDA) for a in e["actividades"].values()
+    )
+    abiertas |= e["metas"]["documentos"] and any(
+        d["estado"] != HECHA for d in e["documentos"].values()
+    )
+    finalizado = (
+        estado_tarea == "terminada"
+        and not abiertas
+        and not e.get("indice_incompleto")
+        and e.get("esquema_evidencia") == ESQUEMA_EVIDENCIA
+    )
+    final = "Informe final" if finalizado else "Informe provisional"
+    pasos.append({"texto": final, "estado": HECHA if finalizado else PENDIENTE})
     return pasos
 
 
@@ -1022,7 +1217,8 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
     despues = sum(x["estado"] == "correcto" and len(x["probadas"]) > 1 for x in ejercicios)
     lineas = [
         f"INFORME: {e['curso_titulo']} ({plataforma})",
-        f"Estado: {estado.replace('_', ' ')}. Acciones: {e['pasos']}.",
+        f"Estado: {estado.replace('_', ' ')}. Acciones propuestas: {e['pasos']}.",
+        "Alcance: estructura y controles observados; no equivale a aprendizaje del usuario.",
     ]
     if e["bloqueo"]:
         lineas.append(f"Motivo: {e['bloqueo']}")
@@ -1045,7 +1241,9 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
         lineas.append(
             f"Decisiones: {del_modelo} del modelo y {len(e['decisiones']) - del_modelo} por regla."
         )
-    dentro = [a["visto"] for a in e["actividades"].values() if a.get("visto")]
+    dentro = [
+        a["visto"] for a in e["actividades"].values() if a.get("visto") and evidencia_valida(a)
+    ]
     if dentro:
         lineas.append(
             f"Reproductores revisados: {len(dentro)}; "

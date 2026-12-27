@@ -2,7 +2,19 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## 0.9.0: CertiAgent Core
+## Versión actual: 0.9.4 (estabilización del núcleo)
+
+El agente distingue entre una acción propuesta y un resultado comprobado en el navegador.
+En un aula HTTPS utiliza la pestaña que abres al iniciar (no la duplica) y permite que trabajes
+en otras pestañas o aplicaciones. Guarda evidencia de lo que observó, no de lo que no pudo ver.
+Las tareas antiguas conservan sus datos, pero sus marcas de lectura sin evidencia se revalidan.
+Inicia una tarea nueva tras actualizar para comparar el recorrido.
+
+Esta revisión **no** cambia las autorizaciones de las plataformas ni el progreso oficial.
+Las evaluaciones personales quedan pendientes. No necesita nuevos modelos ni APIs de pago.
+La validación en Windows y en un curso activo sigue pendiente. Consulta el CHANGELOG.
+
+## 0.9.0: CertiAgent Core (referencia histórica)
 
 El panel da la orden y puede cerrarse: `extension/fondo.js` ejecuta y el backend decide. Recarga la
 extension en `chrome://extensions` despues de actualizar (pide dos permisos nuevos, sin avisos:

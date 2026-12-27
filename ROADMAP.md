@@ -1,5 +1,18 @@
 # Hoja de ruta
 
+## Camino a 1.0
+
+1. 0.9.4: primera estabilización de evidencia, jerarquía descubierta y estados de ejecución
+   (implementada, pruebas dirigidas en Linux; validación real pendiente).
+2. Validar en Windows con la extensión y Qwen3 real, una sola ejecución controlada, sin
+   depender de los clics repetidos del usuario.
+3. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
+   medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
+4. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
+5. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
+
+No se considera 1.0 liberada hasta que las verificaciones reales sean satisfactorias.
+
 Dirección (2026-12-25, ver `docs/DIRECCION.md`): agente web multiplataforma. El estudio es un complemento.
 
 | Paso | Estado |
