@@ -54,7 +54,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.7"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.8"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"

@@ -182,6 +182,7 @@ def _publico(
         "objetivo": fila.objetivo,
         "plataforma": fila.plataforma,
         "curso": e["curso_titulo"],
+        "curso_url": fila.curso,
         "actividad_actual": (f"{numero} {actividad['nombre']}".strip() if actividad else None),
         "avance_agente": {
             "inspeccionadas": sum(autonomia.evidencia_valida(a) for a in e["actividades"].values()),
@@ -423,6 +424,27 @@ def actual(url: str, request: Request):
             .order_by(EjecucionAgente.id.desc())
         )
         return _publico(s, fila) if fila else None
+
+
+@router.get("/ejecuciones")
+def ejecuciones(url: str, request: Request):
+    """Historial de un curso, sin iniciar, reanudar ni modificar ninguna tarea."""
+    with Session(request.app.state.motor) as s:
+        filas = s.scalars(
+            select(EjecucionAgente)
+            .where(EjecucionAgente.curso == clave_curso(url))
+            .order_by(EjecucionAgente.id.desc())
+        )
+        return [
+            {
+                "id": fila.id,
+                "estado": fila.estado,
+                "creado": fila.creado.isoformat(timespec="seconds"),
+                "version_inicio": fila.datos.get("version_inicio"),
+                "revisables": autonomia.cobertura(fila.datos)["revisables"],
+            }
+            for fila in filas
+        ]
 
 
 @router.get("/tareas/{identificador}")

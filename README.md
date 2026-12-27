@@ -2,7 +2,14 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.7 (subpáginas y revisión de pendientes)
+## Versión actual: 0.9.8 (historial de ejecuciones)
+
+En el panel, «Ejecuciones del curso» permite seleccionar una tarea anterior.
+Si está terminada parcialmente y tiene lecturas revisables, pulsa «Revisar
+pendientes»; si está detenida o pausada, usa «Reanudar». Consultarla no inicia
+ninguna tarea ni modifica su historial. No hace falta iniciar una nueva tarea.
+
+### Funcionalidades de la 0.9.7 que se conservan
 
 El agente conserva el identificador de página del aula, diferencia subtemas de
 lecciones, evita reabrir rutas internas ya inspeccionadas y registra los temas

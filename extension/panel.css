@@ -60,3 +60,8 @@ details ul { padding-left: 18px; margin: 4px 0; }
 #agente li.bloqueada, #agente li.requiere_persona, #agente li.falta_permiso { color: var(--mal); }
 #agenteInforme { white-space: pre-wrap; font: inherit; color: var(--texto); }
 #agentePermitir { margin-top: 8px; border-color: var(--acento); }
+
+#agenteEjecuciones { display: block; width: 100%; margin: 4px 0 10px; padding: 7px;
+  font: inherit; border: 1px solid var(--linea); border-radius: 8px;
+  background: var(--caja); color: var(--texto); }
+#agenteEjecuciones:focus-visible { outline: 2px solid var(--acento); }

@@ -1,5 +1,15 @@
 # Estado del desarrollo (2026-12-27)
 
+## 0.9.8: selector de ejecuciones del curso
+
+La tarea #8 detenida ocultaba la #7 terminada con pendientes revisables. La API
+lista las ejecuciones del mismo curso y el panel permite seleccionar una anterior
+sin cambiar propia ni arrancar el ejecutor. Las pruebas reproducen la selección
+#8 → #7, el botón «Revisar pendientes», el reintento bajo el mismo identificador
+y la protección frente a una ejecución activa. No se cambia el esquema SQLite,
+las reglas de plataforma ni el recorrido del motor. 97 pruebas dirigidas pasan,
+2 de navegador excluidas; no se ejecutó la suite completa ni Chrome en Windows.
+
 ## 0.9.7: identidad de páginas, recuperación y cobertura
 
 El informe de la ejecución #6 con motor 0.9.6 mostró 12/74 inspecciones, 8

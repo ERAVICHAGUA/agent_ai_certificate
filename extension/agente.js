@@ -4,6 +4,9 @@ let tarea = null;
 let ocupadoAgente = false; // enviando una orden
 let pestanaAgente = null;
 let sondeo = null;
+let seleccionManual = null; // solo la vista; no cambia la tarea del ejecutor
+let claveLista = '';
+let generacionLista = 0;
 let generacionVista = 0; // invalida respuestas que pertenecen a una orden anterior
 const ESTADOS = {
   en_curso: 'en curso', pausada: 'en pausa', detenida: 'detenido', bloqueada: 'bloqueado',
@@ -26,6 +29,8 @@ function botones() {
   const estado = tarea?.estado;
   const sigue = corriendo();
   $('iniciar').disabled = sigue;
+  $('agenteEjecuciones').disabled = sigue || estado === 'esperando_permiso'
+    || $('agenteEjecuciones').options.length < 2;
   $('agentePausar').disabled = ocupadoAgente || estado !== 'en_curso';
   $('agenteDetener').disabled = ocupadoAgente
     || !['en_curso', 'pausada', 'esperando_permiso'].includes(estado);
@@ -104,7 +109,66 @@ async function mostrar(nueva, generacion = generacionVista) {
   $('agentePermitir').textContent = 'Permitir leer ' + faltan.map((o) => new URL(o).host).join(', ');
   pintar();
   botones();
+  cargarEjecuciones();
   return true;
+}
+
+// Lista ligera del mismo curso. Leer/seleccionar nunca escribe propia, tarea ni orden.
+async function cargarEjecuciones() {
+  const curso = tarea?.curso_url;
+  if (!curso) return;
+  const clave = [curso, tarea.id, tarea.estado, tarea.cobertura?.revisables].join('|');
+  if (clave === claveLista) return;
+  const generacion = ++generacionLista;
+  claveLista = clave;
+  const id = tarea.id;
+  try {
+    const lista = await pedir('/agente/ejecuciones?url=' + encodeURIComponent(curso));
+    if (generacion !== generacionLista || tarea?.id !== id) return;
+    const selector = $('agenteEjecuciones');
+    selector.replaceChildren();
+    lista.forEach((e) => {
+      const fecha = new Date(e.creado).toLocaleString();
+      const opcion = crear(selector, 'option', '#' + e.id + ' · '
+        + (ESTADOS[e.estado] || e.estado) + (e.revisables ? ' · ' + e.revisables + ' revisables' : '')
+        + ' · ' + fecha);
+      opcion.value = String(e.id);
+      // Una tarea libre de ejecutor que quedó en curso se recupera por el flujo normal,
+      // no por una selección histórica que podría iniciar acciones inesperadas.
+      opcion.disabled = e.id !== id && ['en_curso', 'esperando_permiso'].includes(e.estado);
+    });
+    selector.value = String(id);
+    botones();
+  } catch {
+    if (generacion === generacionLista) claveLista = '';
+  }
+}
+
+async function seleccionarEjecucion() {
+  const selector = $('agenteEjecuciones');
+  const id = Number(selector.value);
+  if (!tarea || !id || id === tarea.id || corriendo() || tarea.estado === 'esperando_permiso') {
+    if (tarea) selector.value = String(tarea.id);
+    return;
+  }
+  const generacion = ++generacionVista;
+  ocupadoAgente = true;
+  clearTimeout(sondeo);
+  botones();
+  try {
+    const curso = tarea.curso_url;
+    const nueva = await pedir('/agente/tareas/' + id);
+    if (nueva.curso_url !== curso || ['en_curso', 'esperando_permiso'].includes(nueva.estado)) {
+      throw new Error('La ejecución cambió de estado o no pertenece a este curso.');
+    }
+    if (await mostrar(nueva, generacion)) seleccionManual = id;
+  } catch (error) {
+    $('agenteAviso').textContent = comprensible(error);
+  } finally {
+    ocupadoAgente = false;
+    selector.value = String(tarea.id);
+    botones();
+  }
 }
 
 // Mientras la tarea siga en curso, se consulta su estado
@@ -211,10 +275,18 @@ async function arrancar(reanudar, leccion) {
     // Chrome necesita que la solicitud nazca del clic, antes de otros awaits.
     if (!(await permisosDelCurso())) throw new Error('No diste permiso para leer este sitio.');
     await comprobarVersion();
+    const { tarea: activa, propia } = await chrome.storage.local.get(['tarea', 'propia']);
+    const otras = new Set([activa?.id, propia?.id]);
+    for (const id of otras) {
+      if (!id || id === anterior?.id) continue;
+      const otra = await pedir('/agente/tareas/' + id);
+      if (['en_curso', 'esperando_permiso'].includes(otra.estado)) {
+        throw new Error('Hay otra ejecución activa (#' + otra.id + '). Detenla antes de continuar.');
+      }
+    }
     pestanaAgente = await pestanaPropia(reanudar ? anterior?.id : null, origen);
     const pagina = await leerPestana(pestanaAgente);
-    const { pendientes = [] } = await chrome.storage.local.get('pendientes');
-    pagina.observacion.concedidos = await concedidosDe(reanudar ? pendientes : []);
+    pagina.observacion.concedidos = await concedidosDe(reanudar ? anterior?.permisos || [] : []);
     await chrome.storage.local.set({ aviso: '' });
     let respuesta;
     if (leccion) {
@@ -227,6 +299,7 @@ async function arrancar(reanudar, leccion) {
     await chrome.storage.local.set({
       propia: { id: respuesta.id, tabId: pestanaAgente }, pendientes: respuesta.permisos,
     });
+    seleccionManual = null;
     await mostrar(respuesta, generacion);
     if (respuesta.estado === 'en_curso') await conducir(respuesta.id, pestanaAgente);
   } catch (error) {
@@ -264,9 +337,13 @@ async function recuperarTarea() {
   const generacion = generacionVista;
   try {
     // Primero la tarea del agente, este donde este la persona; si no hay, la del curso abierto
-    const { propia } = await chrome.storage.local.get('propia');
+    const { propia, tarea: activa } = await chrome.storage.local.get(['propia', 'tarea']);
     let ultima = null;
-    if (propia) ultima = await pedir('/agente/tareas/' + propia.id).catch(() => null);
+    if (activa) ultima = await pedir('/agente/tareas/' + activa.id).catch(() => null);
+    if (!ultima || !['en_curso', 'esperando_permiso'].includes(ultima.estado)) {
+      ultima = propia ? await pedir('/agente/tareas/' + propia.id).catch(() => null) : null;
+      if (seleccionManual && (!ultima || !['en_curso', 'esperando_permiso'].includes(ultima.estado))) return;
+    }
     if (!ultima && LEIBLE.test(pestana?.url || '')) {
       ultima = await pedir('/agente/actual?url=' + encodeURIComponent(pestana.url.split(/[?#]/)[0]));
     }
@@ -276,9 +353,9 @@ async function recuperarTarea() {
     if (ultima.estado === 'esperando_permiso') vigilarTarea();
     if (ultima.estado !== 'en_curso') return;
     // quedo en curso sin ejecutor (Chrome o el equipo se reiniciaron)
-    const { tarea: activa } = await chrome.storage.local.get('tarea');
+    const { tarea: ejecutor } = await chrome.storage.local.get('tarea');
     if (generacion !== generacionVista || ocupadoAgente) return;
-    if (!activa) await conducir(ultima.id, propia?.id === ultima.id ? propia.tabId : pestana.id);
+    if (!ejecutor) await conducir(ultima.id, propia?.id === ultima.id ? propia.tabId : pestana.id);
     vigilarTarea();
   } catch { /* el indicador de estado ya avisa */ }
 }
@@ -290,6 +367,7 @@ function elegir(chat) {
   $('tabAgente').classList.toggle('activa', !chat);
 }
 
+$('agenteEjecuciones').addEventListener('change', seleccionarEjecucion);
 $('tabChat').addEventListener('click', () => elegir(true));
 $('tabAgente').addEventListener('click', () => elegir(false));
 $('iniciar').addEventListener('click', () => arrancar(false));

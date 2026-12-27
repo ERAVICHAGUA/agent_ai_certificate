@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.9.8 - 2026-12-27 (historial de ejecuciones)
+
+- Selector «Ejecuciones del curso» con identificador, fecha, estado y pendientes
+  revisables. La última ejecución ya no impide consultar una anterior del mismo curso.
+- Consulta ligera `/agente/ejecuciones` y selección sin iniciar tareas ni escribir
+  la referencia del ejecutor. Cambiar de pestaña no reemplaza una selección manual
+  inactiva con la última ejecución. El selector se bloquea durante la ejecución.
+- «Revisar pendientes» y «Reanudar» actúan sobre el ID seleccionado; si existe
+  otra ejecución activa, el panel avisa antes de continuar. Conserva datos e historial.
+- Pruebas dirigidas: 97 aprobadas, 2 de navegador excluidas. Ruff y sintaxis JS
+  correctos. No se ejecutó la suite completa, ni Windows/Chrome real.
+
 ## 0.9.7 - 2026-12-27 (páginas individuales y cobertura)
 
 - Ejecución real #6 aportada: 505 acciones, 12/74 inspeccionadas, 35 pendientes

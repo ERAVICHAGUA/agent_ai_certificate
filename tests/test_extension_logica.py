@@ -71,7 +71,7 @@ const fs = require('node:fs');
 const elementos = new Map();
 const $ = (id) => {
   if (!elementos.has(id)) elementos.set(id, {
-    value: 'Mi nuevo objetivo', textContent: '', disabled: false,
+    value: 'Mi nuevo objetivo', textContent: '', disabled: false, options: [],
     addEventListener() {}, replaceChildren() {},
   });
   return elementos.get(id);
