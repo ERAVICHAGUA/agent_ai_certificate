@@ -17,7 +17,8 @@ const corriendo = () => ocupadoAgente || tarea?.estado === 'en_curso';
 
 function filas(id, textos) {
   $(id).replaceChildren();
-  (textos.length ? textos : ['Todavía no hay registros']).forEach((t) => crear($(id), 'li', t));
+  const lineas = textos.filter((t) => typeof t === 'string' && t.trim());
+  (lineas.length ? lineas : ['Todavía no hay registros']).forEach((t) => crear($(id), 'li', t));
 }
 
 function botones() {
@@ -37,7 +38,12 @@ function pintar() {
   $('agentePlataforma').textContent = tarea.plataforma;
   $('agenteCurso').textContent = tarea.curso;
   $('agenteEstado').textContent = ESTADOS[tarea.estado] || tarea.estado;
-  $('agenteAccion').textContent = tarea.pensando ? 'Pensando' : tarea.accion?.texto || 'Ninguna';
+  $('agenteAccion').textContent = tarea.pensando ? 'Planificando' : tarea.accion?.texto || 'Ninguna';
+  $('agenteActividad').textContent = tarea.actividad_actual || 'Sin identificar';
+  const avance = tarea.avance_agente;
+  $('agenteAvance').textContent = avance
+    ? avance.inspeccionadas + ' de ' + avance.detectadas + ' detectadas (no es progreso oficial)'
+    : 'Sin evidencia de inspección';
   $('agentePlan').replaceChildren();
   tarea.plan.forEach((p) => crear($('agentePlan'), 'li',
     p.texto + ': ' + PASOS[p.estado] + (p.nota ? ' (' + p.nota + ')' : ''), p.estado));
@@ -47,6 +53,7 @@ function pintar() {
   $('agenteCapturas').textContent = tarea.capturar ? 'permitidas en este sitio' : 'no en este sitio';
   $('agenteInformeCaja').hidden = !tarea.informe;
   $('agenteInforme').textContent = tarea.informe || '';
+  $('agenteInformeTitulo').textContent = tarea.informe_final ? 'Informe final' : 'Informe provisional';
   $('agenteProponer').hidden = corriendo() || !tarea.propuesta;
   $('agenteProponer').textContent = tarea.propuesta
     ? 'Abrir «' + tarea.propuesta.nombre + '» para estudiarla yo (opcional)' : '';
@@ -88,18 +95,26 @@ async function conducir(id, tabId) {
 
 // Los marcos conocidos del sitio se consultan antes: el permiso se pide dentro del clic
 let marcosConocidos = [];
+let marcosPara = '';
 async function consultarMarcos() {
   if (!LEIBLE.test(pestana?.url || '')) return;
+  const url = pestana.url.split(/[?#]/)[0];
   try {
-    ({ marcos: marcosConocidos } = await pedir('/agente/permisos?url='
-      + encodeURIComponent(pestana.url.split(/[?#]/)[0])));
-  } catch { marcosConocidos = []; }
+    const { marcos } = await pedir('/agente/permisos?url=' + encodeURIComponent(url));
+    if (pestana?.url?.split(/[?#]/)[0] === url) {
+      marcosConocidos = marcos;
+      marcosPara = url;
+    }
+  } catch {
+    if (pestana?.url?.split(/[?#]/)[0] === url) marcosConocidos = [];
+  }
 }
 
 // Chrome exige que el permiso se pida desde el clic. En el ensayo hay dos nombres del mismo equipo.
 function permisosDelCurso() {
   const actual = new URL(pestana.url);
-  const origins = [actual.origin + '/*', ...marcosConocidos.map((o) => o + '/*')];
+  const conocidos = marcosPara === pestana.url.split(/[?#]/)[0] ? marcosConocidos : [];
+  const origins = [actual.origin + '/*', ...conocidos.map((o) => o + '/*')];
   if (['localhost', '127.0.0.1'].includes(actual.hostname)) {
     origins.push('http://localhost/*', 'http://127.0.0.1/*');
   }
@@ -114,6 +129,12 @@ async function pestanaPropia(idTarea) {
       await chrome.tabs.get(propia.tabId);
       return propia.tabId;
     } catch { /* se cerro: se abre otra */ }
+  }
+  // En un aula real no duplicar el mismo reproductor ni crear otra sesion SCORM.
+  // Esta pestaña pasa a ser la dedicada; el usuario puede trabajar en cualquier otra.
+  if (pestana.url.startsWith('https://')) {
+    await chrome.tabs.update(pestana.id, { autoDiscardable: false });
+    return pestana.id;
   }
   const nueva = await chrome.tabs.create({ url: pestana.url, active: false });
   await chrome.tabs.update(nueva.id, { autoDiscardable: false });

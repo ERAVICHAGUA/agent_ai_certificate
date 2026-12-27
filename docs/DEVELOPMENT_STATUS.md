@@ -1,4 +1,20 @@
-# Estado del desarrollo (2026-12-26)
+# Estado del desarrollo (2026-12-27)
+
+## 0.9.4: primera estabilización antes de 1.0
+
+Se corregieron registros de clics no verificados, falsos estados finales, marcas heredadas que
+ocultaban subtemas, orden de temas conocidos, reactivación tardía tras pausa y duplicación de
+pestañas HTTPS. El panel separa páginas inspeccionadas de progreso académico.
+No se modificó el esquema ni se instalaron nuevos modelos. El historial persistido se conserva.
+
+Comprobación local: pruebas de regresión del motor, API y lógica JS; la suite dependiente de
+Chromium no se pudo validar por falta de navegador compatible. Falta validar simultáneamente
+Chrome real, Windows, Qwen3, el portal activo y 30 minutos de trabajo en segundo plano.
+La evidencia solo prueba contenido observado y no inventaria partes ocultas/desconocidas.
+Todavía faltan unificar los otros bucles de ejecución, persistir una jerarquía completa de
+componentes y recuperar conocimiento autorizado mediante RAG. No se habilitaron nuevas
+plataformas ni operaciones que simulen progreso o rindan evaluaciones personales.
+
 
 ## 0.9.0: probado solo en Linux, con modelo simulado
 
