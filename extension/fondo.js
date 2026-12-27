@@ -49,6 +49,7 @@ function retomar() {
     const { propia, tarea } = await chrome.storage.local.get(['propia', 'tarea']);
     if (!propia) return false;
     const t = await pedir('/agente/tareas/' + propia.id);
+    if (t.version_backend !== chrome.runtime.getManifest().version) return false;
     if (tarea || t.estado === 'en_curso') return true;
     if (t.estado !== 'esperando_permiso' || !(await concedidosDe(t.permisos)).length) return false;
     await chrome.storage.local.set({ pendientes: t.permisos });
@@ -72,6 +73,10 @@ async function soltar(aviso) {
 
 async function turno({ id, tabId }) {
   const t = await pedir('/agente/tareas/' + id);
+  if (t.version_backend !== chrome.runtime.getManifest().version) {
+    await soltar('El backend y la extensión no coinciden. Reinicia iniciar.bat y recarga CertiAgent.');
+    return false;
+  }
   await anotarPermisos(t);
   if (t.pensando) { await dormir(1500); return true; }
   if (t.estado !== 'en_curso') { await avisar(t); await soltar(); return false; }

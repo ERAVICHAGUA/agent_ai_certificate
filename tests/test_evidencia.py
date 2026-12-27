@@ -4,11 +4,12 @@ import time
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from backend.agent import autonomia, memoria
 from backend.agent.observacion import Elemento, TextoMarco
 from backend.api import agente as api_agente
-from backend.models.tablas import Memoria
+from backend.models.tablas import EjecucionAgente, Memoria
 from tests.test_autonomia import ENSAYO, PORTAL, base, indice, leccion, motor_de  # noqa: F401
 from tests.test_core import api, vista  # noqa: F401
 
@@ -218,3 +219,38 @@ def test_cambio_de_controles_sin_texto_no_basta_para_portada(base):  # noqa: F81
     assert a["visto"]["bloques"] == 1
     assert not a["visto"]["confirmados"][0]["cambio_texto"]
     assert m._solo_portada(a, texto, True)
+
+
+def test_historial_antiguo_no_parece_una_ejecucion_nueva(api):  # noqa: F811
+    url = PORTAL + "uno"
+    e = autonomia.nuevo_estado("Objetivo antiguo", indice("uno"), "repaso", "")
+    e.pop("esquema_evidencia")
+    e.pop("version_inicio")
+    e["actividades"][url] = {
+        "nombre": "Uno", "grupo": "Capitulo", "estado": autonomia.HECHA, "nota": "",
+    }
+    with Session(api.app.state.motor) as s:
+        fila = EjecucionAgente(
+            objetivo="Objetivo antiguo", curso="c", plataforma="Linux Foundation",
+            estado="terminada_con_pendientes", datos=e,
+        )  # fmt: skip
+        s.add(fila)
+        s.commit()
+        identificador = fila.id
+    visto = api.get(f"/agente/tareas/{identificador}").json()
+    assert visto["historica"] and visto["version_inicio"] is None
+    assert visto["avance_agente"] == {"inspeccionadas": 0, "detectadas": 1}
+    assert visto["plan"][1]["estado"] == autonomia.PENDIENTE
+    assert "Marcas historicas sin evidencia: 1" in visto["informe"]
+    assert "Leidas o resueltas" not in visto["informe"]
+    assert visto["creado"] and not visto["informe_final"]
+    with Session(api.app.state.motor) as s:
+        assert s.get(EjecucionAgente, identificador).datos == e
+
+
+def test_nueva_ejecucion_identificada_por_version_y_objetivo(api):  # noqa: F811
+    r = api.post("/agente/iniciar", json=vista(objetivo="Mi nueva tarea")).json()
+    assert r["id"] and r["objetivo"] == "Mi nueva tarea" and r["creado"]
+    assert not r["historica"] and r["version_inicio"] == autonomia.VERSION
+    assert r["version_backend"] == autonomia.VERSION
+    assert api.get("/openapi.json").json()["info"]["version"] == autonomia.VERSION

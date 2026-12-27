@@ -17,7 +17,7 @@
 <section id="agente">
   <textarea id="objetivo" rows="2" maxlength="500" aria-label="Objetivo">Completa todo lo permitido de este curso</textarea>
   <div class="botones">
-    <button id="iniciar">Iniciar agente</button>
+    <button id="iniciar">Iniciar nueva tarea</button>
     <button id="agentePausar" disabled>Pausar</button>
     <button id="agenteReanudar" disabled>Reanudar</button>
     <button id="agenteDetener" disabled>Detener</button>
@@ -26,6 +26,7 @@
   <button id="agenteProponer" hidden></button>
   <p id="agenteAviso" role="status"></p>
   <dl>
+    <dt>Ejecución mostrada</dt><dd id="agenteEjecucion">Sin iniciar</dd>
     <dt>Objetivo actual</dt><dd id="agenteObjetivo">Ninguno</dd>
     <dt>Plataforma</dt><dd id="agentePlataforma">Sin detectar</dd>
     <dt>Curso</dt><dd id="agenteCurso">Sin identificar</dd>
@@ -39,7 +40,7 @@
   <details open><summary>Acciones y resultados verificados</summary><ol id="agenteHistorial"></ol></details>
   <details open><summary>Quién decidió (modelo o regla)</summary><ul id="agenteDecisiones"></ul></details>
   <details open><summary>Errores y bloqueos</summary><ul id="agenteErrores"></ul></details>
-  <details open><summary>Información guardada</summary><ul id="agenteGuardado"></ul></details>
+  <details open><summary>Memoria acumulada del curso</summary><ul id="agenteGuardado"></ul></details>
   <details id="agenteInformeCaja" hidden open><summary id="agenteInformeTitulo">Informe provisional</summary><pre id="agenteInforme"></pre></details>
 </section>
 <div id="chat" hidden>

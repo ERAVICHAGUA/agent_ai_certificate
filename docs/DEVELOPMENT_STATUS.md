@@ -1,5 +1,13 @@
 # Estado del desarrollo (2026-12-27)
 
+## 0.9.5: diferenciar tareas históricas y nuevas
+
+El informe enviado tras instalar 0.9.4 muestra el objetivo de una tarea previa y marcas
+sin evidencia actual. No permite identificar una nueva ejecución. Se añadió ID, hora y
+versión de inicio al panel, etiqueta histórica, comprobación de versiones y protección
+frente a respuestas tardías durante el arranque. 59 pruebas dirigidas aprobadas en Linux;
+sigue pendiente la prueba en Windows y el reproductor SCORM real.
+
 ## 0.9.4: primera estabilización antes de 1.0
 
 Se corregieron registros de clics no verificados, falsos estados finales, marcas heredadas que

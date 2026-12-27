@@ -1,5 +1,22 @@
 # Cambios
 
+## 0.9.5 - 2026-12-27 (identidad de la ejecución)
+
+- Informe real aportado: objetivo antiguo, 11.660 s desde el inicio, 14 marcas de lectura
+  y 0 inspecciones verificadas. Compatible con recuperación de una tarea histórica;
+  no demuestra una prueba nueva de la 0.9.4.
+- El panel muestra ID, fecha de inicio y versión registrada. Las ejecuciones anteriores
+  al esquema de evidencia se etiquetan como históricas, y sus marcas no aparecen verificadas.
+- El inicio evita órdenes duplicadas y respuestas tardías del sondeo que podrían mostrar
+  una tarea distinta. Mientras espera permiso o inicia, no presenta los botones de
+  ejecución anterior como activos. Se conserva objetivo y pestaña del clic.
+- La extensión comprueba la versión del backend antes de iniciar o reanudar. Si no
+  coincide, informa de ambas versiones y no inicia la operación. El ejecutor en segundo
+  plano también detiene sus acciones cuando detecta una versión de backend distinta.
+- La memoria del curso se identifica como acumulada, no como resultado de una sola
+  ejecución. No se modifica el esquema ni las políticas académicas.
+- 59 pruebas dirigidas aprobadas en Linux; falta prueba en el navegador real y Windows.
+
 ## 0.9.4 - 2026-12-27 (estabilización previa a 1.0)
 
 - Las acciones sobre un reproductor solo cuentan después de comprobar el efecto en el marco

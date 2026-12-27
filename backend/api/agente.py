@@ -144,6 +144,10 @@ def _publico(s: Session, fila: EjecucionAgente, accion: dict | None = None) -> d
     numero = autonomia.jerarquia(e).get(actual, "")
     return {
         "id": fila.id,
+        "creado": fila.creado.isoformat(timespec="seconds"),
+        "version_inicio": e.get("version_inicio"),
+        "version_backend": autonomia.VERSION,
+        "historica": e.get("esquema_evidencia") != autonomia.ESQUEMA_EVIDENCIA,
         "estado": fila.estado,
         "objetivo": fila.objetivo,
         "plataforma": fila.plataforma,

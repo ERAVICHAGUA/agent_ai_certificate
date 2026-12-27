@@ -2,7 +2,13 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.4 (estabilización del núcleo)
+## Versión actual: 0.9.5 (identificación de ejecución y arranque)
+
+El panel muestra el ID y la fecha de cada tarea. Si recupera un informe histórico,
+sus marcas no cuentan como inspección de la versión actual. Para medir una tarea
+nueva, pulsa «Iniciar nueva tarea» y comprueba que cambie el ID y se muestre el objetivo
+escrito. Si backend y extensión no coinciden, reinicia el servidor y recarga la extensión.
+
 
 El agente distingue entre una acción propuesta y un resultado comprobado en el navegador.
 En un aula HTTPS utiliza la pestaña que abres al iniciar (no la duplica) y permite que trabajes

@@ -53,7 +53,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.4"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.5"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -181,6 +181,7 @@ def nombre_curso(o: Observacion) -> str:
 def nuevo_estado(objetivo: str, o: Observacion, nivel: str, motivo: str) -> dict:
     return {
         "esquema_evidencia": ESQUEMA_EVIDENCIA,
+        "version_inicio": VERSION,
         "metas": objetivos(objetivo),
         "nivel": nivel,
         "motivo": motivo,
@@ -1172,6 +1173,9 @@ def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
         if e["nivel"] not in ("navegar", "repaso") and estado == PENDIENTE:
             estado = PERSONA
         nota = a["nota"]
+        if e.get("esquema_evidencia") != ESQUEMA_EVIDENCIA and estado == HECHA:
+            estado = PENDIENTE
+            nota = f"Marca historica sin evidencia; no verificada. {nota}".strip()
         hijos = descendientes(e["actividades"], url)
         pendientes_hijos = sum(e["actividades"][h]["estado"] != HECHA for h in hijos)
         if estado == HECHA and pendientes_hijos:
@@ -1206,6 +1210,8 @@ def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
 
 
 def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -> str:
+    historico = e.get("esquema_evidencia") != ESQUEMA_EVIDENCIA
+
     def lista(*estados):
         return [
             f"  - {jerarquia(e)[u]} {a['nombre']}" + (f" ({a['nota']})" if a["nota"] else "")
@@ -1220,10 +1226,16 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
         f"Estado: {estado.replace('_', ' ')}. Acciones propuestas: {e['pasos']}.",
         "Alcance: estructura y controles observados; no equivale a aprendizaje del usuario.",
     ]
+    if historico:
+        lineas.append("Ejecucion historica: las marcas anteriores no prueban una inspeccion.")
     if e["bloqueo"]:
         lineas.append(f"Motivo: {e['bloqueo']}")
+    titulo_hechas = (
+        "Marcas historicas sin evidencia" if historico
+        else "Leidas o resueltas por el agente (no cuentan como estudiadas por ti)"
+    )
     for titulo, filas in (
-        ("Leidas o resueltas por el agente (no cuentan como estudiadas por ti)", lista(HECHA)),
+        (titulo_hechas, lista(HECHA)),
         ("Te toca a ti", lista(PERSONA, PERMISO)),
         ("Bloqueadas", lista(BLOQUEADA)),
         ("Sin hacer", lista(PENDIENTE)),
@@ -1261,10 +1273,14 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
     repetidas = sum(a["nota"].startswith("Ya recorrida") for a in e["actividades"].values())
     repetidas += e.get("evitadas", 0)
     lineas.append(
-        f"Tiempo desde el inicio: {int(time.time() - e.get('creado', time.time()))} s. "
+        f"Tiempo desde el inicio (incluye pausas y tiempo posterior al cierre): "
+        f"{int(time.time() - e.get('creado', time.time()))} s. "
         f"Veces que interviniste: {e.get('intervenciones', 0)}. "
         f"Consultas a la memoria: {consultas}. Repetidas evitadas: {repetidas}."
     )
     if guardado:
-        lineas.append("Guardado: " + ", ".join(f"{n} {t}" for t, n in sorted(guardado.items())))
+        lineas.append(
+            "Memoria acumulada del curso: "
+            + ", ".join(f"{n} {t}" for t, n in sorted(guardado.items()))
+        )
     return "\n".join(lineas)
