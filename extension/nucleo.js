@@ -26,8 +26,12 @@ async function cargada(id) {
 }
 
 // Lo unico que se puede pulsar dentro de un reproductor
-const esControl = (e) => !e.href && !e.formulario
-  && (e.tipo === 'boton' || e.tipo === 'desplegable' || (e.tipo === 'enlace' && Boolean(e.ancla)));
+const esControl = (e) => Boolean(e.nombre?.trim()) && !e.href && !e.formulario
+  && !/^(preposici[oó]n|adverbio|verbo|sustantivo|adjetivo|pronombre|conjunci[oó]n):/i.test(e.nombre)
+  && (e.tipo === 'boton' || e.tipo === 'desplegable' || (e.tipo === 'enlace' && Boolean(e.ancla)))
+  && (e.expandido != null || Boolean(e.ancla)
+    || /^((begin|start) (lesson|course)|continue|comenzar( la)? lecci[oó]n|continuar)$/i
+      .test(e.nombre.trim()));
 
 async function observarMarcos(id) {
   const todos = await chrome.scripting.executeScript({
@@ -75,9 +79,9 @@ async function concedidosDe(origenes = []) {
 }
 
 // La pestana y los marcos para los que ya hay permiso
-async function leerPestana(id) {
+async function leerPestana(id, rapida = false) {
   const actual = await chrome.tabs.get(id);
-  await chrome.scripting.executeScript({ target: { tabId: id }, func: esperar });
+  if (!rapida) await chrome.scripting.executeScript({ target: { tabId: id }, func: esperar });
   let cima;
   let dentro;
   let accesos;
@@ -89,7 +93,7 @@ async function leerPestana(id) {
     const listos = accesos.filter((a) => a.esencial && a.estado !== 'sin_permiso');
     if (!listos.length || (listos.every((a) => a.estado === 'leido') && dentro.some(conContenido))) break;
   }
-  const { medios, videos, ...observacion } = cima;
+  const { medios, videos, firmaTexto, rutaInterna, ...observacion } = cima;
   observacion.marcos = [...new Set([cima.marcos, ...dentro.map((r) => r.result.marcos)].flat())]
     .slice(0, 20);
   observacion.accesos = accesos;
@@ -101,6 +105,7 @@ async function leerPestana(id) {
   };
   const marcos = dentro.filter(conContenido).slice(0, 20).map((r) => ({
     origen: r.result.origen, texto: r.result.texto, marco: r.frameId,
+    firma_texto: r.result.firmaTexto || null, ruta_interna: r.result.rutaInterna || null,
     evaluacion: r.result.evaluacion,
     controles: r.result.elementos.filter(esControl).slice(0, 80),
   }));
@@ -126,8 +131,9 @@ async function hacer(id, accion) {
   const [{ result }] = await chrome.scripting.executeScript({
     target: destino, func: actuar, args: [accion],
   });
-  if (Number.isInteger(accion.marco)) await dormir(1200); // el reproductor pinta el bloque siguiente
+  // El actuador ya esperó en el marco. No acumular otra espera fija detrás de esa.
   const resultado = result || { hecho: false, motivo: 'La página se recargó' };
+  if (Number.isInteger(accion.marco) && resultado.hecho && !resultado.asentada) await dormir(1200);
   if (['navegar', 'volver'].includes(accion.tipo) && resultado.hecho) {
     await dormir(400);
     await cargada(id);

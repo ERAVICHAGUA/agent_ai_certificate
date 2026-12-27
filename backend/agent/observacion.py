@@ -8,6 +8,9 @@ from pydantic import BaseModel, Field
 
 class Elemento(BaseModel):
     ref: int
+    identidad: str | None = Field(default=None, max_length=80)
+    capitulo_pos: int | None = Field(default=None, ge=1, le=1000)
+    leccion_pos: int | None = Field(default=None, ge=1, le=10000)
     tipo: str = Field(max_length=20)
     nombre: str = Field("", max_length=200)
     href: str | None = Field(None, max_length=1000)
@@ -68,6 +71,8 @@ class Observacion(BaseModel):
 
 
 class TextoMarco(BaseModel):
+    firma_texto: str | None = Field(default=None, max_length=80)
+    ruta_interna: str | None = Field(default=None, max_length=200)
     origen: str = Field(max_length=200)
     texto: str = Field("", max_length=30_000)
     marco: int | None = None  # identificador del marco en el navegador

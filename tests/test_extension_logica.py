@@ -156,7 +156,7 @@ let soltada = false;
 let abortada = false;
 const evento = () => ({addListener() {}});
 const contexto = {
-  console, importScripts() {},
+  console, performance: {now: () => 0}, importScripts() {},
   pedir: async () => ({estado: 'en_curso', version_backend: '0.9.4'}),
   hacer: async () => {throw Error('No debe actuar');},
   chrome: {

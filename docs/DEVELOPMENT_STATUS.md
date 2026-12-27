@@ -1,5 +1,21 @@
 # Estado del desarrollo (2026-12-27)
 
+## 0.9.6: recorrido más fluido y medible
+
+La ejecución #6 de 0.9.5 avanzaba dentro del reproductor, pero mostraba 1/74
+actividades inspeccionadas tras unos 26 minutos. Se corrigieron pausas fijas,
+reobservaciones redundantes, controles de diccionario, identidad cambiante de
+controles, orden de descubrimiento y coste de generar informes en cada paso.
+Las decisiones deterministas no necesitan una consulta a Qwen3 en cada acción.
+Se añadió medición de tiempos sin guardar contenido de lecciones. La comprobación
+de cada acción permanece obligatoria; los permisos y políticas no cambian.
+85 pruebas dirigidas pasaron en Linux (dos pruebas de navegador excluidas).
+Suite completa: 237 aprobadas, 7 fallidas y 106 errores; los 113 casos no aprobados
+fallan al intentar lanzar Chromium de Playwright, que no está disponible. Ruff y
+la comprobación sintáctica de las extensiones JS pasan.
+Falta probar con Chrome y Qwen3 reales en Windows y medir los tiempos del portal.
+
+
 ## 0.9.5: diferenciar tareas históricas y nuevas
 
 El informe enviado tras instalar 0.9.4 muestra el objetivo de una tarea previa y marcas

@@ -3,6 +3,25 @@ function actuar(accion) {
   const PROHIBIDO = /\b(complet\w*|marcar|mark|submit|enviar|next|siguiente|continue|continuar|start|comenzar|iniciar|enroll|inscri\w*|buy|comprar|pay|pagar|delete|eliminar|borrar|accept|aceptar|confirm\w*|quiz|exam\w*|evaluaci\w*|finish|finalizar|log ?out|cerrar sesi\w*)\b/i;
   const fin = (hecho, motivo) => ({ hecho, motivo });
   const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+  const coincide = (e) => e?.isConnected && (!accion.identidad
+    || globalThis.certiagentControlIds?.get(e) === accion.identidad);
+  // Espera adaptativa en el marco que acaba de cambiar. No certifica el resultado:
+  // el backend todavía exige una observación posterior y la huella del marco objetivo.
+  const trasCambio = (pulsar) => new Promise((resolver, rechazar) => {
+    let calma, tope;
+    const terminar = () => { vigia.disconnect(); clearTimeout(calma); clearTimeout(tope); };
+    const fin = () => { terminar(); resolver(); };
+    const vigia = new MutationObserver(() => {
+      clearTimeout(calma);
+      calma = setTimeout(fin, 200);
+    });
+    vigia.observe(document.documentElement, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+      attributeFilter: ['aria-expanded', 'aria-current', 'aria-hidden', 'hidden', 'disabled', 'open', 'class'],
+    });
+    tope = setTimeout(fin, 2300);
+    try { pulsar(); } catch (error) { terminar(); rechazar(error); }
+  });
   return (async () => {
     if (accion.tipo === 'desplazar') {
       const antes = scrollY;
@@ -14,7 +33,7 @@ function actuar(accion) {
     if (accion.tipo === 'avanzar') {
       // Mostrar el siguiente bloque de una leccion YA completada, dentro de su reproductor
       const boton = globalThis.certiagentRefs?.[accion.ref];
-      if (!boton?.isConnected) return fin(false, 'El elemento ya no está en la página');
+      if (!coincide(boton)) return fin(false, 'El elemento cambió o ya no está en la página');
       const texto = (boton.getAttribute('aria-label') || boton.innerText || '').replace(/\s+/g, ' ').trim();
       const enMarco = window !== window.top || ['localhost', '127.0.0.1'].includes(location.hostname);
       const ancla = boton.closest('a[href]')?.getAttribute('href');
@@ -28,9 +47,8 @@ function actuar(accion) {
         return fin(false, 'Ese control lo pulsas tú: ' + texto);
       }
       boton.scrollIntoView({ block: 'center' });
-      boton.click();
-      await esperar(800);
-      return fin(true, '');
+      await trasCambio(() => boton.click());
+      return { ...fin(true, ''), asentada: true };
     }
     if (accion.tipo === 'volver') {
       setTimeout(() => history.back(), 50);
@@ -57,7 +75,7 @@ function actuar(accion) {
       return fin(true, '');
     }
     const e = globalThis.certiagentRefs?.[accion.ref];
-    if (!e || !e.isConnected) return fin(false, 'El elemento ya no está en la página');
+    if (!coincide(e)) return fin(false, 'El elemento cambió o ya no está en la página');
     const rotulo = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || '')
       .replace(/\s+/g, ' ').trim();
     if (accion.nombre && !rotulo.includes(accion.nombre.slice(0, 40))) {
@@ -83,6 +101,11 @@ function actuar(accion) {
     const quiero = accion.tipo === 'expandir';
     if (abierto() === quiero) return fin(true, '');
     e.scrollIntoView({ block: 'nearest' });
+    if (Number.isInteger(accion.marco)) {
+      await trasCambio(() => e.click());
+      const listo = !e.isConnected || abierto() === quiero;
+      return { ...fin(listo, listo ? '' : 'La página no cambió al pulsar'), asentada: true };
+    }
     e.click();
     for (let i = 0; i < 20 && e.isConnected && abierto() !== quiero; i += 1) await esperar(100);
     await esperar(300);

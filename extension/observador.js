@@ -2,9 +2,16 @@
 // No depende de ninguna plataforma. Se inyecta en la pestana y en los marcos permitidos.
 function observar() {
   const limpio = (t) => (t || '').replace(/\s+/g, ' ').trim();
+  const visibilidad = new WeakMap();
   const visible = (e) => {
-    const s = getComputedStyle(e);
-    return e.getClientRects().length > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+    if (visibilidad.has(e)) return visibilidad.get(e);
+    let seVe = false;
+    if (e.getClientRects().length) {
+      const s = getComputedStyle(e);
+      seVe = s.visibility !== 'hidden' && s.display !== 'none';
+    }
+    visibilidad.set(e, seVe);
+    return seVe;
   };
   // Los componentes (shadow DOM abierto) tambien se recorren
   const todos = (raiz, salida = []) => {
@@ -38,6 +45,16 @@ function observar() {
           .test(limpio(e.textContent)) && getComputedStyle(e).cursor === 'pointer') return 'boton';
     return null;
   };
+  // Los índices cambian al expandir contenido. Un identificador por nodo evita confundir
+  // dos botones homónimos o pulsar una referencia que otra observación haya reemplazado.
+  const ids = globalThis.certiagentControlIds ||= new WeakMap();
+  globalThis.certiagentControlCounter ||= 0;
+  const identidad = (e) => {
+    if (!ids.has(e)) ids.set(e, String(++globalThis.certiagentControlCounter));
+    return ids.get(e);
+  };
+  const ajeno = (e) => e.closest('[role=tooltip], [role=listbox], [role=combobox], '
+      + '[id^=gtx-], [class*=goog-te-], [class*=google-dictionary i]');
   const refs = [];
   const elementos = [];
   let evaluacion = false;
@@ -45,7 +62,7 @@ function observar() {
     if (e.matches('form input[type=radio], form input[type=checkbox], [role=radiogroup]') && visible(e)
         && !e.closest('nav, header, footer')) evaluacion = true;
     const tipo = tipoDe(e);
-    if (!tipo || !visible(e) || elementos.length >= 600) continue;
+    if (!tipo || !visible(e) || ajeno(e) || elementos.length >= 600) continue;
     const enlace = e.tagName === 'A' ? e.getAttribute('href') : null;
     // Marca de completada tal como la declara la plataforma; se quita del nombre
     const marca = e.querySelector('.completed__indicator');
@@ -58,6 +75,7 @@ function observar() {
     const titulo = e.querySelector('.syllabus__lesson--title-text, [class*=topic][class*=title-text]');
     const dato = {
       ref: refs.length,
+      identidad: identidad(e),
       tipo,
       completada,
       tema,
@@ -94,6 +112,15 @@ function observar() {
     if (!cabecera) return;
     const numero = cabecera.querySelector('.syllabus__section-title-index');
     d.grupo = limpio(cabecera.textContent).replace(limpio(numero?.textContent), '').trim().slice(0, 200);
+    const cap = Number.parseInt(limpio(numero?.textContent).match(/\d+/)?.[0], 10);
+    if (Number.isInteger(cap) && cap > 0) d.capitulo_pos = cap;
+    const enlace = refs[d.ref];
+    if (enlace.tagName !== 'A' || d.tema) return;
+    const lecciones = [...seccion.querySelectorAll('a[href]')]
+      .filter((a) => !a.closest('.syllabus__topics')
+        && a.querySelector('.syllabus__lesson--title-text'));
+    const indice = lecciones.indexOf(enlace);
+    if (indice >= 0) d.leccion_pos = indice + 1;
   });
 
   // Ejercicios con opciones. Solo son de practica si la pagina lo dice y no habla de evaluacion.
@@ -127,13 +154,20 @@ function observar() {
         + '[role=navigation], [role=menu], [role=tablist], [role=status], [aria-hidden=true]')) return;
     // un enlace solo en su parrafo o vineta es navegacion, no contenido
     if (nodo.matches('a[href]') && limpio(nodo.parentElement?.innerText) === limpio(nodo.innerText)) return;
-    if (!visible(nodo)) return;
+    if (!visible(nodo) || ajeno(nodo)) return;
     nodo.childNodes.forEach(recorrer);
     if (nodo.shadowRoot) nodo.shadowRoot.childNodes.forEach(recorrer);
     if (/^(P|LI|H[1-6]|DIV|TR|PRE)$/.test(nodo.tagName)) partes.push('\n');
   };
   if (principal) recorrer(principal);
-  const texto = partes.join(' ').replace(/ ?\n[ \n]*/g, '\n').trim().slice(0, 30000);
+  const textoCompleto = partes.join(' ').replace(/ ?\n[ \n]*/g, '\n').trim();
+  const texto = textoCompleto.slice(0, 30000);
+  // Huella liviana de la lectura observada, incluso si el texto enviado se truncó.
+  let firma = 2166136261;
+  for (let i = 0; i < textoCompleto.length; i++) {
+    firma = Math.imul(firma ^ textoCompleto.charCodeAt(i), 16777619);
+  }
+  const firmaTexto = textoCompleto.length + ':' + (firma >>> 0).toString(16);
 
   const marcos = [...document.querySelectorAll('iframe[src]')]
     .filter((m) => visible(m) && /^https?:/.test(m.src) && m.getBoundingClientRect().width > 200
@@ -151,6 +185,8 @@ function observar() {
   return {
     url: location.href.split(/[?#]/)[0],
     origen: location.origin,
+    firmaTexto,
+    rutaInterna: location.hash.startsWith('#/') ? location.hash.split('?')[0].slice(0, 200) : null,
     titulo: limpio(document.title).slice(0, 200),
     encabezados: [...document.querySelectorAll('h1, h2, h3')].filter(visible).slice(0, 30)
       .map((h) => limpio(h.innerText).slice(0, 150)),

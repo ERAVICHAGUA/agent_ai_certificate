@@ -39,6 +39,8 @@ function pintar() {
   const fecha = tarea.creado ? new Date(tarea.creado).toLocaleString() : 'fecha desconocida';
   $('agenteEjecucion').textContent = '#' + tarea.id + ' · ' + fecha
     + (tarea.version_inicio ? ' · v' + tarea.version_inicio : ' · versión de inicio desconocida')
+    + (tarea.version_backend && tarea.version_backend !== tarea.version_inicio
+      ? ' · motor v' + tarea.version_backend : '')
     + (tarea.historica ? ' · HISTÓRICA (sin evidencia actual)' : '');
   $('agenteObjetivo').textContent = tarea.objetivo;
   $('agentePlataforma').textContent = tarea.plataforma;
@@ -56,6 +58,15 @@ function pintar() {
   filas('agenteHistorial', tarea.historial);
   filas('agenteErrores', [...tarea.errores, ...(tarea.bloqueo ? [tarea.bloqueo] : [])]);
   filas('agenteGuardado', Object.entries(tarea.guardado).map(([tipo, n]) => tipo + ': ' + n));
+  const r = tarea.rendimiento;
+  if (r?.pasos) {
+    const segundos = (k) => ((r.sumas_ms[k] || 0) / r.pasos / 1000).toFixed(2) + ' s';
+    $('agenteRendimiento').textContent = r.pasos + ' pasos medidos · Acción '
+      + segundos('accion_ms') + ' · Lectura ' + segundos('observacion_ms')
+      + ' · Backend ' + segundos('decision_ms') + ' · Consulta ' + segundos('consulta_ms');
+  } else {
+    $('agenteRendimiento').textContent = 'Todavía sin pasos medidos';
+  }
   $('agenteCapturas').textContent = tarea.capturar ? 'permitidas en este sitio' : 'no en este sitio';
   $('agenteInformeCaja').hidden = !tarea.informe;
   $('agenteInforme').textContent = tarea.informe || '';
@@ -103,7 +114,7 @@ function vigilarTarea() {
     }
     // esperando un permiso tambien se consulta: al concederlo, el ejecutor retoma solo
     if (['en_curso', 'esperando_permiso'].includes(tarea?.estado)) vigilarTarea();
-  }, 700);
+  }, 1800);
 }
 
 async function conducir(id, tabId) {

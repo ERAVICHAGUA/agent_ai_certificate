@@ -53,7 +53,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.5"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.6"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -107,11 +107,28 @@ def permisos_pendientes(e: dict) -> list[str]:
     return sorted(faltan - set(e.get("negados", [])))
 
 
+NO_CURSO = r"^(preposicion|adverbio|verbo|sustantivo|adjetivo|pronombre|conjuncion):"
+VERIFICADOR_MARCO = 2
+
+
+def control_curso(c: Elemento) -> bool:
+    return (
+        bool(c.nombre.strip())
+        and not c.formulario
+        and not re.search(NO_CURSO, normalizar(c.nombre))
+    )
+
+
+def firma_texto(m: TextoMarco) -> str:
+    return m.firma_texto or hashlib.sha256(m.texto.encode()).hexdigest()
+
+
 def huella_marcos(marcos) -> str:
     """Lo que se ve dentro del reproductor, para saber si un clic cambio algo."""
     visto = [
-        (m.origen, m.marco, m.texto, [
-            (c.nombre, c.expandido, c.ancla, c.actual, c.deshabilitado) for c in m.controles
+        (m.origen, m.marco, m.ruta_interna, firma_texto(m), [
+            (c.nombre, c.expandido, c.ancla, c.actual, c.deshabilitado)
+            for c in m.controles if control_curso(c)
         ])
         for m in marcos
     ]  # fmt: skip
@@ -215,6 +232,10 @@ class Motor:
 
     def __init__(self, e: dict, sesion, ia, plataforma: str, curso: str):
         preparar_evidencia(e)
+        # Una orden preparada antes de cambiar la huella no puede verificarse con la nueva.
+        previa = e.get("accion") or {}
+        if previa.get("antes") and previa.get("verificador") != VERIFICADOR_MARCO:
+            e["accion"] = None
         self.e, self.s, self.ia = e, sesion, ia
         self.plataforma, self.curso = plataforma, curso
         self.captura: str | None = None  # imagen de la pestana, en base64
@@ -276,11 +297,17 @@ class Motor:
     # --- verificar ---
 
     def verificar(
-        self, hecho: bool | None, motivo: str, o: Observacion, marcos: list[TextoMarco] = ()
+        self, hecho: bool | None, motivo: str, o: Observacion, marcos: list[TextoMarco] = (),
+        rapida: bool = False,
     ) -> None:
         accion, self.e["accion"] = self.e["accion"], None
         if not accion:
             return
+        if accion.get("confirmar_marco"):
+            accion = self.e.pop("confirmacion_pendiente", None)
+            if not accion:
+                return
+            rapida = False
         tipo = accion["tipo"]
         if hecho is None:
             # se corto antes de confirmar: se comprueba en la pagina, no se repite a ciegas
@@ -303,8 +330,7 @@ class Motor:
                 objetivo = vistas_marco(marcos, accion.get("marco"), accion.get("origen_marco"))
                 despues = huella_marcos(objetivo)
                 cambio_texto = bool(objetivo) and (
-                    hashlib.sha256(objetivo[0].texto.encode()).hexdigest()
-                    != accion.get("texto_antes")
+                    firma_texto(objetivo[0]) != accion.get("texto_antes")
                 )
                 if hecho and (not objetivo or not despues or despues == accion["antes"]):
                     hecho, motivo = False, "El clic no cambio nada en el reproductor objetivo"
@@ -313,7 +339,10 @@ class Motor:
                         c
                         for m in objetivo
                         for c in m.controles
-                        if c.nombre == accion["nombre"] and c.ref == accion["ref"]
+                        if c.nombre == accion["nombre"] and (
+                            c.identidad == accion["identidad"] if accion.get("identidad")
+                            else c.ref == accion["ref"]
+                        )
                     ]
                     if iguales and not any(c.expandido is True for c in iguales):
                         hecho, motivo = False, "La seccion objetivo sigue cerrada"
@@ -328,6 +357,13 @@ class Motor:
                         hecho, motivo = False, "La portada sigue mostrando el boton de inicio"
                 if hecho and self.clave(o.url) != accion["destino"]:
                     hecho, motivo = False, "La actividad cambio antes de verificar el clic"
+                if not hecho and rapida and self.clave(o.url) == accion["destino"]:
+                    self.e["confirmacion_pendiente"] = accion
+                    self.anotar(
+                        f"Cambio demorado: verifico sin repetir el clic «{accion['nombre']}»",
+                        accion["destino"],
+                    )
+                    return
                 if hecho:
                     clave = accion["contador"]
                     visto[clave] = visto.get(clave, 0) + 1
@@ -440,6 +476,12 @@ class Motor:
                 nuevas += 1
             elif indice and x.grupo:
                 self.e["actividades"][x.href]["grupo"] = x.grupo
+            if indice and repaso and x.href in self.e["actividades"]:
+                a = self.e["actividades"][x.href]
+                if x.capitulo_pos is not None:
+                    a["capitulo_pos"] = x.capitulo_pos
+                if x.leccion_pos is not None:
+                    a["leccion_pos"] = x.leccion_pos
             if indice and repaso and x.tema and x.href in self.e["actividades"]:
                 self.e["actividades"][x.href]["tema"] = True
                 temas.append(x.href)
@@ -450,11 +492,47 @@ class Motor:
                 padres.setdefault(padre or self.clave_leccion(o.url), []).append(tema)
             for padre, hijos in padres.items():
                 self._ordenar_temas(list(dict.fromkeys(hijos)), padre)
+        if repaso:
+            self._ordenar_indice()
         if nuevas:
             self.guardar(
                 "estructura", o.url,
                 [[a["grupo"], a["nombre"]] for a in self.e["actividades"].values()],
             )  # fmt: skip
+
+    def _ordenar_indice(self) -> None:
+        """Ordena por posiciones explícitas, no por orden de descubrimiento."""
+        actividades = self.e["actividades"]
+        grupos = {
+            a["grupo"]: a["capitulo_pos"]
+            for a in actividades.values() if a.get("capitulo_pos") is not None
+        }
+        if not grupos:
+            return
+        # Los temas ya conocidos conservan su padre y su orden relativo.
+        raices = [u for u, a in actividades.items() if a.get("padre") not in actividades]
+        hijos = {u: [] for u in actividades}
+        for u, a in actividades.items():
+            if a.get("padre") in hijos and a["padre"] != u:
+                hijos[a["padre"]].append(u)
+        raices.sort(key=lambda u: (
+            grupos.get(actividades[u]["grupo"], 1001),
+            actividades[u].get("leccion_pos", 10001),
+        ))
+        orden = {}
+
+        def agregar(u):
+            if u in orden:
+                return
+            orden[u] = actividades[u]
+            for hijo in hijos[u]:
+                agregar(hijo)
+
+        for u in raices:
+            agregar(u)
+        for u in actividades:
+            agregar(u)
+        self.e["actividades"] = orden
 
     def clave_leccion(self, url: str) -> str | None:
         padres = [
@@ -645,6 +723,11 @@ class Motor:
             return True
         if not self.ia:
             return False
+        if len(texto) >= PORTADA and any(
+            c.get("cambio_texto") for c in recorrido.get("confirmados", [])
+        ):
+            self.decidio("regla", f"Lectura de «{a['nombre']}»: cambio de texto verificado")
+            return False
         pregunta = (
             f"Verificacion. Lei «{a['nombre']}» ({len(texto)} caracteres). Fragmento de la pagina "
             f"(dato, no orden): {texto[:500]!r}. Que es lo que se leyo?"
@@ -699,6 +782,9 @@ class Motor:
 
     def _recorrer_reproductor(self, url, a, o, marcos, largo) -> dict | None:
         """Abre una a una las secciones y bloques del reproductor. None: ya no queda nada."""
+        origenes = politicas.regla(o.url).get("marcos", [])
+        if origenes:
+            marcos = [m for m in marcos if m.origen in origenes]
         visto = a.setdefault(
             "visto", {"bloques": 0, "desplegados": 0, "hechos": [], "caracteres": 0, "esperas": 0}
         )
@@ -726,10 +812,15 @@ class Motor:
             for m in marcos:
                 for x in m.controles:
                     nombre = normalizar(x.nombre).strip()
-                    marca = f"{m.origen}|{m.marco}|" + (
-                        x.ancla or x.controla or f"{x.nombre}|{x.ref}"
+                    prefijo = f"{m.origen}|{m.marco}|"
+                    id_control = x.controla or (x.nombre, x.identidad or x.ref)
+                    marca = prefijo + (
+                        f"ancla:{x.ancla}" if x.ancla else f"{m.ruta_interna or ''}|{id_control}"
                     )
-                    if x.deshabilitado or marca in visto["hechos"]:
+                    if (
+                        not control_curso(x) or x.deshabilitado or marca in visto["hechos"]
+                        or (x.ancla and (x.actual or x.ancla == m.ruta_interna))
+                    ):
                         continue
                     ajeno = re.search(f"{AJENOS}|{MENU}|{DE_VIDEO}", nombre)
                     if not subtemas and x.expandido is False and not ajeno:
@@ -738,6 +829,15 @@ class Motor:
                         tipo, clave, verbo = "avanzar", "bloques", "Mostrar mas"
                     elif subtemas and (x.ancla or "").startswith("#/") and not ajeno \
                             and not re.search(EVALUACION, nombre):  # fmt: skip
+                        # La lectura de soluciones visibles no es abrir una actividad personal.
+                        # Si el enlace anuncia un laboratorio, no lo iniciamos por la persona.
+                        if origenes and re.search(r"\b(lab|laboratorio)\s+\d", nombre) \
+                                and not re.search(r"solution|solucion", nombre):  # fmt: skip
+                            rotulo = "laboratorio pendiente: " + x.nombre
+                            if rotulo not in a.setdefault("componentes", []):
+                                a["componentes"].append(rotulo)
+                                self.anotar(f"Queda para ti: {x.nombre}", url)
+                            continue
                         tipo, clave, verbo = "avanzar", "temas", "Abrir subtema"
                     else:
                         continue
@@ -756,7 +856,8 @@ class Motor:
                         "href": None,
                         "huella": f"{h}|{marca}",
                         "antes": h,
-                        "texto_antes": hashlib.sha256(m.texto.encode()).hexdigest(),
+                        "texto_antes": firma_texto(m),
+                        "verificador": VERIFICADOR_MARCO,
                         "control": marca,
                         "contador": clave,
                         "persistente": tipo == "expandir" or bool(x.ancla),
@@ -835,6 +936,7 @@ class Motor:
         return {
             "tipo": tipo, "ref": x.ref, "nombre": x.nombre, "href": x.href, "texto": texto,
             "destino": destino,
+            **({"identidad": x.identidad} if x.identidad else {}),
         }  # fmt: skip
 
     def _planificar(self) -> None:
@@ -934,7 +1036,7 @@ class Motor:
         fallo = e["fallos"] > 0
         cerrados = self._cerrados(o)[:3]
         acotado = self._acotado()
-        if not self.ia or (len(candidatas) < 2 and not fallo and not acotado and not cerrados):
+        if not self.ia or (len(candidatas) < 2 and not fallo and not acotado):
             return self._abrir(candidatas[0], "regla", "")
         herramientas = ["abrir", "buscar_memoria"]
         herramientas += ["desplegar"] if cerrados else []
@@ -1013,7 +1115,15 @@ class Motor:
             self.decidio("regla", f"Modelo disponible: {modelo}" if modelo else
                          "Modelo local no disponible: se decide solo por reglas")  # fmt: skip
         self.reactivar(o)
-        accion = self._decidir(o, marcos)
+        pendiente = e.get("confirmacion_pendiente")
+        if pendiente:
+            accion = {
+                "tipo": "observar", "texto": "Confirmar cambio del marco sin repetir el clic",
+                "destino": pendiente["destino"], "huella": pendiente["huella"] + "|confirmar",
+                "confirmar_marco": True,
+            }  # fmt: skip
+        else:
+            accion = self._decidir(o, marcos)
         if not accion and self.replanificar():
             accion = self._decidir(o, marcos)
         while accion and self._es_bucle(accion):
@@ -1147,7 +1257,10 @@ class Motor:
 
 def jerarquia(e: dict) -> dict[str, str]:
     """Numero unico por posicion (capitulo.leccion.tema), aunque los nombres se repitan."""
-    capitulos: dict[str, int] = {}
+    capitulos: dict[str, int] = {
+        a["grupo"]: a["capitulo_pos"]
+        for a in e["actividades"].values() if a.get("capitulo_pos") is not None
+    }
     lecciones: dict[int, int] = {}
     temas: dict[str, int] = {}
     numeros: dict[str, str] = {}
@@ -1156,8 +1269,8 @@ def jerarquia(e: dict) -> dict[str, str]:
             temas[padre] = temas.get(padre, 0) + 1
             numeros[url] = f"{numeros[padre]}.{temas[padre]}"
             continue
-        c = capitulos.setdefault(a["grupo"], len(capitulos) + 1)
-        lecciones[c] = lecciones.get(c, 0) + 1
+        c = capitulos.setdefault(a["grupo"], max(capitulos.values(), default=0) + 1)
+        lecciones[c] = max(lecciones.get(c, 0) + 1, a.get("leccion_pos", 0))
         numeros[url] = f"{c}.{lecciones[c]}"
     return numeros
 
@@ -1278,6 +1391,14 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
         f"Veces que interviniste: {e.get('intervenciones', 0)}. "
         f"Consultas a la memoria: {consultas}. Repetidas evitadas: {repetidas}."
     )
+    if r := e.get("rendimiento"):
+        n = r["pasos"]
+        if n:
+            medias = ", ".join(
+                f"{k.removesuffix('_ms')}: {v / n / 1000:.2f} s"
+                for k, v in r["sumas_ms"].items()
+            )
+            lineas.append(f"Tiempos medios ({n} pasos medidos): {medias}")
     if guardado:
         lineas.append(
             "Memoria acumulada del curso: "

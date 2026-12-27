@@ -10,8 +10,8 @@ chrome.action.onClicked.addListener((tab) => chrome.sidePanel.open({ windowId: t
 let activo = false;
 const leer = () => chrome.storage.local.get(['tarea', 'orden']);
 
-async function vista(tabId, conCaptura) {
-  const pagina = await leerPestana(tabId);
+async function vista(tabId, conCaptura, rapida = false) {
+  const pagina = await leerPestana(tabId, rapida);
   const { pendientes = [] } = await chrome.storage.local.get('pendientes');
   pagina.observacion.concedidos = await concedidosDe(pendientes);
   const captura = conCaptura && !pagina.observacion.secreto ? await capturar(tabId) : null;
@@ -72,7 +72,9 @@ async function soltar(aviso) {
 }
 
 async function turno({ id, tabId }) {
-  const t = await pedir('/agente/tareas/' + id);
+  let inicio = performance.now();
+  const t = await pedir('/agente/tareas/' + id + '?ligero=true');
+  const consulta_ms = performance.now() - inicio;
   if (t.version_backend !== chrome.runtime.getManifest().version) {
     await soltar('El backend y la extensión no coinciden. Reinicia iniciar.bat y recarga CertiAgent.');
     return false;
@@ -82,6 +84,7 @@ async function turno({ id, tabId }) {
   if (t.estado !== 'en_curso') { await avisar(t); await soltar(); return false; }
   chrome.power.requestKeepAwake('system'); // que el equipo no se duerma a mitad
   let resultado = { hecho: true, motivo: '' };
+  inicio = performance.now();
   // La orden pudo llegar justo despues de que se pulsara Pausar/Detener.
   if ((await leer()).tarea?.id !== id) return false;
   if (t.accion) {
@@ -95,10 +98,17 @@ async function turno({ id, tabId }) {
       resultado = await hacer(tabId, t.accion);
     }
   }
-  const pagina = await vista(tabId, t.capturar);
+  const accion_ms = performance.now() - inicio;
+  inicio = performance.now();
+  // Salvo tras un clic cuyo marco ya se asentó, conservar la espera normal.
+  const pagina = await vista(tabId, t.capturar, resultado.asentada === true);
+  const observacion_ms = performance.now() - inicio;
   // pudieron pausar o detener mientras se actuaba
   if ((await leer()).tarea?.id !== id) return false;
-  await enviar('/agente/' + id + '/paso', { ...pagina, ...resultado, orden: t.orden });
+  await enviar('/agente/' + id + '/paso?ligero=true', {
+    ...pagina, hecho: resultado.hecho, motivo: resultado.motivo, orden: t.orden,
+    asentada: resultado.asentada === true, duraciones: { consulta_ms, accion_ms, observacion_ms },
+  });
   return true;
 }
 

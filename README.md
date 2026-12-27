@@ -2,7 +2,18 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.5 (identificación de ejecución y arranque)
+## Versión actual: 0.9.6 (fluidez y medición)
+
+La navegación del reproductor verifica cambios con esperas adaptativas, filtra
+controles ajenos al contenido y evita reconstruir el informe en cada acción.
+El panel muestra «Tiempo medio por paso» para separar acción, lectura, decisión
+del backend y consulta. No necesita otro modelo ni cambios de permisos.
+Para comparar sin perder el recorrido, pausa tu tarea antes de actualizar,
+reinicia el backend, recarga la extensión y reanuda la tarea. Las actividades
+bloqueadas previamente no se presentan como verificadas. Revisa unos cuantos
+pasos medidos; la mejora en el portal activo todavía no está cuantificada.
+
+### Identificación de ejecución y arranque
 
 El panel muestra el ID y la fecha de cada tarea. Si recupera un informe histórico,
 sus marcas no cuentan como inspección de la versión actual. Para medir una tarea
@@ -14,7 +25,7 @@ El agente distingue entre una acción propuesta y un resultado comprobado en el 
 En un aula HTTPS utiliza la pestaña que abres al iniciar (no la duplica) y permite que trabajes
 en otras pestañas o aplicaciones. Guarda evidencia de lo que observó, no de lo que no pudo ver.
 Las tareas antiguas conservan sus datos, pero sus marcas de lectura sin evidencia se revalidan.
-Inicia una tarea nueva tras actualizar para comparar el recorrido.
+Para una comparación desde cero, puedes iniciar una tarea nueva; no es necesario para reanudar.
 
 Esta revisión **no** cambia las autorizaciones de las plataformas ni el progreso oficial.
 Las evaluaciones personales quedan pendientes. No necesita nuevos modelos ni APIs de pago.

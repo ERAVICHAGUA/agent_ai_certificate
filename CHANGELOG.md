@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.9.6 - 2026-12-27 (fluidez del recorrido)
+
+- En la ejecución real #6 de 0.9.5, tras unos 26 minutos el panel mostraba una de
+  74 actividades inspeccionadas; el registro contenía controles de diccionario,
+  acciones repetidas y capítulos numerados según el orden de descubrimiento.
+- Sustituye la pausa fija posterior al clic en un marco por una espera adaptativa:
+  observa cambios y exige un periodo de estabilidad. Si la lectura rápida aún no
+  confirma el cambio, observa de nuevo antes de decidir (sin repetir el clic).
+- Identifica controles por identidad del nodo y verifica la firma del texto observado
+  y la ruta interna. Ignora controles vacíos y ajenos al curso; evita reabrir anclas
+  verificadas y conserva las posiciones explícitas del índice.
+- Reduce el sondeo del panel y usa una respuesta ligera en el ejecutor. Muestra
+  tiempos medios de acción, lectura, decisión y consulta; las medidas empiezan
+  con los primeros pasos medidos de esta versión.
+- No consulta el modelo para decisiones deterministas sin error ni objetivo parcial.
+  Las evaluaciones personales y laboratorios que requieren participación siguen
+  pendientes. Los permisos y las políticas de plataforma no cambian.
+- No cambia el esquema de SQLite ni las dependencias. Falta medir la mejora real
+  en Windows, con Qwen3 y el reproductor activo. No se garantiza un porcentaje
+  de aceleración ni de cobertura del contenido no observado.
+
+
 ## 0.9.5 - 2026-12-27 (identidad de la ejecución)
 
 - Informe real aportado: objetivo antiguo, 11.660 s desde el inicio, 14 marcas de lectura

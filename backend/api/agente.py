@@ -2,6 +2,7 @@
 
 import hashlib
 import threading
+import time
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -42,10 +43,18 @@ class Inicio(Vista):
     objetivo: str = Field(min_length=3, max_length=500)
 
 
+class Duraciones(BaseModel):
+    accion_ms: float = Field(ge=0, le=86_400_000)
+    observacion_ms: float = Field(ge=0, le=86_400_000)
+    consulta_ms: float = Field(ge=0, le=86_400_000)
+
+
 class Paso(Vista):
     hecho: bool | None = True  # None: se interrumpio, hay que comprobarlo
     motivo: str = Field("", max_length=300)
     orden: int | None = None  # a que accion responde: las repetidas se ignoran
+    duraciones: Duraciones | None = None
+    asentada: bool = False  # el ejecutor terminó una espera adaptativa en el marco
 
 
 class Turnos:
@@ -64,7 +73,10 @@ def preparar(app) -> None:
     app.state.turnos = Turnos()
 
 
-def _lanzar(request: Request, identificador: int, datos: Vista, previo: Paso | None = None):
+def _lanzar(
+    request: Request, identificador: int, datos: Vista, previo: Paso | None = None,
+    ligero: bool = False,
+):
     """Decide en segundo plano. Sigue aunque quien pregunto se haya ido."""
     motor, turnos = request.app.state.motor, request.app.state.turnos
     salida: dict = {}
@@ -72,7 +84,7 @@ def _lanzar(request: Request, identificador: int, datos: Vista, previo: Paso | N
     def correr():
         try:
             with Session(motor, expire_on_commit=False) as s:
-                salida["r"] = _avanzar(s, _fila(s, identificador), datos, previo)
+                salida["r"] = _avanzar(s, _fila(s, identificador), datos, previo, ligero)
         except Exception as error:  # sin esto la tarea quedaria en curso sin explicacion
             salida["error"] = error
             with Session(motor) as s:
@@ -92,18 +104,18 @@ def _lanzar(request: Request, identificador: int, datos: Vista, previo: Paso | N
 
     with turnos.cerrojo:
         if turnos.ocupado(identificador):
-            return _estado(request, identificador)
+            return _estado(request, identificador, ligero)
         hilo = turnos.hilos[identificador] = threading.Thread(target=correr, daemon=True)
         hilo.start()
     hilo.join(ESPERA)
     if hilo.is_alive():
-        return _estado(request, identificador)
+        return _estado(request, identificador, ligero)
     if "error" in salida:
         raise HTTPException(500, f"La tarea fallo: {salida['error']}"[:200])
     return salida["r"]
 
 
-def _estado(request: Request, identificador: int) -> dict:
+def _estado(request: Request, identificador: int, ligero: bool = False) -> dict:
     pensando = request.app.state.turnos.ocupado(identificador)
     with Session(request.app.state.motor) as s:
         fila = _fila(s, identificador)
@@ -114,7 +126,12 @@ def _estado(request: Request, identificador: int) -> dict:
             flag_modified(fila, "datos")
             s.commit()
         accion = fila.datos.get("accion") if fila.estado == "en_curso" and not pensando else None
-        return _publico(s, fila, accion) | {"pensando": pensando}
+        # Una orden de la versión anterior no tiene una huella compatible. Reobservar, no pulsar.
+        if accion and accion.get("antes") and (
+            accion.get("verificador") != autonomia.VERIFICADOR_MARCO
+        ):
+            accion = None
+        return _publico(s, fila, accion, ligero) | {"pensando": pensando}
 
 
 def _libre(request: Request, identificador: int) -> None:
@@ -134,36 +151,45 @@ def _modelo():
     return ia if ia and ia.estado().disponible else None
 
 
-def _publico(s: Session, fila: EjecucionAgente, accion: dict | None = None) -> dict:
+def _publico(
+    s: Session, fila: EjecucionAgente, accion: dict | None = None, ligero: bool = False,
+) -> dict:
     e = fila.datos
+    # El ejecutor solo necesita la orden y el estado; no reconstruir el índice, el
+    # informe ni la memoria completa dos veces por cada clic.
+    respuesta = {
+        "id": fila.id,
+        "version_backend": autonomia.VERSION,
+        "estado": fila.estado,
+        "accion": accion if fila.estado == "en_curso" else None,
+        "orden": e.get("orden", 0),
+        "capturar": politicas.permite(e.get("inicio", ""), "capturar"),
+        "pensando": False,
+        "permisos": autonomia.permisos_pendientes(e),
+    }
+    if ligero:
+        return respuesta
     guardado = memoria.resumen(s, fila.curso)
     cerrado = fila.estado not in ("en_curso", "pausada")
     plan = autonomia.plan(e, fila.estado)
     actual = e.get("actual")
     actividad = e.get("actividades", {}).get(actual, {})
     numero = autonomia.jerarquia(e).get(actual, "")
-    return {
-        "id": fila.id,
+    return respuesta | {
         "creado": fila.creado.isoformat(timespec="seconds"),
         "version_inicio": e.get("version_inicio"),
-        "version_backend": autonomia.VERSION,
         "historica": e.get("esquema_evidencia") != autonomia.ESQUEMA_EVIDENCIA,
-        "estado": fila.estado,
         "objetivo": fila.objetivo,
         "plataforma": fila.plataforma,
         "curso": e["curso_titulo"],
-        "accion": accion if fila.estado == "en_curso" else None,
         "actividad_actual": (f"{numero} {actividad['nombre']}".strip() if actividad else None),
         "avance_agente": {
             "inspeccionadas": sum(autonomia.evidencia_valida(a) for a in e["actividades"].values()),
             "detectadas": len(e["actividades"]),
         },
         "informe_final": plan[-1]["estado"] == autonomia.HECHA,
-        "orden": e.get("orden", 0),
-        "capturar": politicas.permite(e.get("inicio", ""), "capturar"),
-        "pensando": False,
+        "rendimiento": e.get("rendimiento", {}),
         "propuesta": e.get("propuesta"),
-        "permisos": autonomia.permisos_pendientes(e),
         "decisiones": [f"{d['quien']}: {d['que']}" for d in e.get("decisiones", [])][-15:],
         "plan": plan,
         "historial": e["historial"][-30:],
@@ -202,7 +228,11 @@ def _documentos(motor_agente: autonomia.Motor) -> None:
             motor_agente.anotar(f"No pude guardar {d['nombre']}: {error}"[:200], url, error=True)
 
 
-def _avanzar(s: Session, fila: EjecucionAgente, datos: Vista, previo: Paso | None = None) -> dict:
+def _avanzar(
+    s: Session, fila: EjecucionAgente, datos: Vista, previo: Paso | None = None,
+    ligero: bool = False,
+) -> dict:
+    inicio = time.perf_counter()
     accion = None
     agente = autonomia.Motor(fila.datos, s, _modelo(), fila.plataforma, fila.curso)
     agente.captura = datos.captura
@@ -215,7 +245,9 @@ def _avanzar(s: Session, fila: EjecucionAgente, datos: Vista, previo: Paso | Non
         fila.datos["accion"] = None
     else:
         if previo:
-            agente.verificar(previo.hecho, previo.motivo, datos.observacion, datos.marcos)
+            agente.verificar(
+                previo.hecho, previo.motivo, datos.observacion, datos.marcos, previo.asentada
+            )
         accion, estado = agente.paso(datos.observacion, datos.marcos)
         if accion:
             fila.datos["orden"] = fila.datos.get("orden", 0) + 1
@@ -230,6 +262,16 @@ def _avanzar(s: Session, fila: EjecucionAgente, datos: Vista, previo: Paso | Non
         if PARADA.exists():
             estado, accion = "detenida", None
             fila.datos.update(accion=None, bloqueo="Parada de emergencia activa")
+    if previo and previo.duraciones:
+        rendimiento = fila.datos.setdefault("rendimiento", {"pasos": 0, "sumas_ms": {}})
+        rendimiento["pasos"] += 1
+        tiempos = previo.duraciones.model_dump() | {
+            "decision_ms": (time.perf_counter() - inicio) * 1000,
+        }
+        for clave, duracion in tiempos.items():
+            sumas = rendimiento["sumas_ms"]
+            sumas[clave] = round(sumas.get(clave, 0) + duracion, 1)
+        rendimiento["ultimo_ms"] = {k: round(v, 1) for k, v in tiempos.items()}
     # No reactivar una tarea que la persona pauso o detuvo mientras Qwen pensaba.
     # La condicion se evalua en SQLite al guardar, no antes de la llamada lenta.
     s.execute(
@@ -240,7 +282,7 @@ def _avanzar(s: Session, fila: EjecucionAgente, datos: Vista, previo: Paso | Non
     )
     s.commit()
     s.refresh(fila)
-    return _publico(s, fila, accion if fila.estado == "en_curso" else None)
+    return _publico(s, fila, accion if fila.estado == "en_curso" else None, ligero)
 
 
 def _fila(s: Session, identificador: int) -> EjecucionAgente:
@@ -271,17 +313,17 @@ def iniciar(datos: Inicio, request: Request):
 
 
 @router.post("/{identificador}/paso")
-def paso(identificador: int, datos: Paso, request: Request):
+def paso(identificador: int, datos: Paso, request: Request, ligero: bool = False):
     _nivel(datos.url)
     with Session(request.app.state.motor, expire_on_commit=False) as s:
         fila = _fila(s, identificador)
         _mismo_curso(fila, datos.url)
         if fila.estado != "en_curso":
-            return _publico(s, fila)
+            return _publico(s, fila, ligero=ligero)
         atrasada = datos.orden is not None and datos.orden != fila.datos.get("orden", 0)
     if atrasada or request.app.state.turnos.ocupado(identificador):
-        return _estado(request, identificador)
-    return _lanzar(request, identificador, datos, datos)
+        return _estado(request, identificador, ligero)
+    return _lanzar(request, identificador, datos, datos, ligero)
 
 
 @router.post("/{identificador}/reanudar")
@@ -379,8 +421,8 @@ def actual(url: str, request: Request):
 
 
 @router.get("/tareas/{identificador}")
-def ver_tarea(identificador: int, request: Request):
-    return _estado(request, identificador)
+def ver_tarea(identificador: int, request: Request, ligero: bool = False):
+    return _estado(request, identificador, ligero)
 
 
 @router.get("/memoria")
