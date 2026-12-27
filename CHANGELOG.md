@@ -1,0 +1,210 @@
+# Cambios
+
+## 0.9.3 - 2026-12-27
+
+Causas encontradas en la ejecucion real (agent_run 5 de `data/certiagent.db`):
+
+- Solo se recorrio 1 reproductor. En las demas lecciones se leyo la portada: el agente solo aceptaba
+  botones y descartaba los enlaces internos (`#...`). Que «Begin Lesson» sea uno de esos enlaces es
+  una inferencia (es lo habitual en Rise); la etiqueta no se pudo leer en el aula real.
+- El replanteo final repetia la misma estrategia en todas las lecciones atascadas.
+- Una portada de 306 caracteres se dio por leida porque el modelo la tomo por contenido.
+- 13 lecciones sin completar se abrieron a mano; el agente no las recorre, asi que quedaban bloqueadas.
+
+Cambios:
+
+- Controles del reproductor: botones, desplegables, enlaces internos y rotulos pulsables de portada.
+- Subtemas (`#/...`) recorridos una vez cada uno.
+- Un clic que no cambia el reproductor cuenta como fallo y no se repite.
+- No se lee una leccion si el titulo de la pagina muestra otra.
+- Con menos de 800 caracteres en un reproductor sin recorrer, no se da por leida.
+- Causas repetidas: menos relecturas, sin reintento masivo, recordadas entre ejecuciones.
+- Los quizzes formativos, laboratorios y practicas ya no bloquean la lectura: no se responden y
+  quedan listados. Las evaluaciones calificadas y los examenes detienen la leccion como antes.
+- El boton «Abrir» dice que es para que estudies tu y es opcional.
+
+Restricciones que se mantienen: no se completan lecciones pendientes, no se responden preguntas en
+portales reales (solo paginas de ensayo), no se guarda contenido de la LF, sin CAPTCHA ni MFA.
+La unica restriccion retirada es el bloqueo de toda la leccion por contener preguntas.
+
+Sin probar en Windows ni con Qwen3 real. 318 pruebas en Linux.
+
+## 0.9.2 (2026-12-27): permisos sin bucle y ejecucion desatendida
+
+Causa del bucle en la ejecucion real de la 0.9.1:
+
+- Los videos del reproductor de Linux Foundation van en marcos de `embed.articulateusercontent.com`,
+  que no se pedian al iniciar.
+- El backend daba por "sin permiso" cualquier marco que no lograba leer, aunque el permiso
+  existiera. Por eso salia el mensaje sin boton.
+- Una sola leccion sin permiso detenia toda la tarea, y cada "Reanudar" repetia el recorrido.
+- Tras conceder, a veces se leia la portada antes de que cargara el reproductor y se daba por vista.
+
+Cambios:
+
+- La extension comprueba cada marco: leido, sin permiso o sin respuesta. Solo se pide el que trae
+  la leccion. Videos y marcos internos no piden permiso.
+- Sin permiso, la leccion queda en cola y se sigue con las demas. Se avisa una vez, el boton dice
+  de que sitio es y al concederlo la tarea continua sola. Si se niega, no se vuelve a pedir.
+- Marco ilegible: hasta dos relecturas, consulta a la memoria y causa exacta. Una sola vuelta de
+  replanificacion al final.
+- Qwen3 verifica cada lectura, diagnostica bloqueos y decide la replanificacion. Las reglas siguen
+  mandando en el orden.
+- Los controles del video ya no se abren como menus y el indice se puede reabrir.
+- Videos: se anota si hay transcripcion o subtitulos. Nunca se reproducen.
+- Panel: secciones abiertas, recupera la tarea del agente aunque estes en otra pagina.
+- Las marcas "inspeccionada" anteriores no cuentan: algunas eran solo la portada.
+
+## 0.9.1
+
+Causas halladas en los registros de la ejecucion real en LFS101 (2026-12-26):
+
+- El contenido de cada leccion esta en un reproductor SCORM de otro dominio. Se leia la portada (~300 caracteres), se daba por recorrida y la siguiente tarea la omitia.
+- El modelo podia reordenar capitulos y elegir actividades fuera de orden.
+- El nombre del curso salia del encabezado de la leccion abierta.
+- Una leccion pendiente detenia la tarea pidiendo confirmacion.
+
+Cambios:
+
+- Recorrido del reproductor en lecciones completadas: Begin Lesson, secciones desplegables y Continue. Nunca reproduce videos ni toca preguntas.
+- Orden estricto del indice, temas bajo su leccion y numeracion capitulo.leccion.tema.
+- Si falta el permiso del reproductor, se detiene de inmediato; al concederlo, sigue solo. Se pide al iniciar en Linux Foundation.
+- Memoria nueva "inspeccionada"; las marcas "recorrida" de la 0.9.0 se conservan pero ya no omiten nada.
+- Pestana propia en segundo plano, notificaciones y equipo despierto mientras trabaja (permisos nuevos: notifications, power).
+- La tarea ya no se detiene a pedir confirmacion: termina con pendientes y ofrece abrir la primera.
+- Sin cambios de esquema en la base de datos.
+
+## 0.9.0 (2026-12-26)
+
+CertiAgent Core.
+
+- Una puerta de politicas (`backend/core/politicas.py`, reglas en `sitios.json`). Coursera y
+  CertiProf pasan a importacion manual.
+- Guardar texto, analisis, capturas y copias de paginas queda suspendido en sitios reales salvo
+  autorizacion por curso en `data/autorizaciones.json`. El motor de captura se conserva.
+- La tarea se ejecuta en el service worker y decide en un hilo del backend: sigue con el panel
+  cerrado, se recupera tras interrupciones sin repetir ordenes, corta bucles y ajusta el tope de
+  acciones al tamaño del curso.
+- Qwen3 elige herramientas (abrir, desplegar, observar, buscar en memoria, saltar, pedir ayuda,
+  terminar) con JSON validado.
+- Memoria con SQLite FTS5, consultada antes de planificar y de reintentar. Antes de crear el indice
+  se copia la base a `data/certiagent.antes-0.9.db`.
+- Corregido: temas propuestos otra vez tras autorizar una leccion, y temas sin recorrer en la
+  segunda ejecucion.
+- Ejecutor de Playwright (solo paginas de prueba), interfaz reservada para uno visual,
+  `verificar.bat` y `scripts/revisar_almacenado.py`.
+
+No verificado: Qwen3 real como agente, Windows y el portal real de Linux Foundation.
+La conversacion y la importacion usan todavia sus propios planificadores; si la misma puerta.
+
+## 0.8.0 (2026-12-26)
+
+Agente sobre plataformas reales.
+
+- Portal de Linux Foundation: modo repaso. Abre solo lecciones (y temas) que la plataforma ya marca
+  como completadas. Una pendiente se abre con un clic de la persona por cada una. Knowledge Check,
+  examen final y encuestas no se abren.
+- El modelo local ordena los capítulos, elige la siguiente lección entre las válidas y decide ante
+  un fallo. Las reglas arman las opciones y validan. El panel muestra quién decidió cada cosa.
+- Capturas de la pestaña del curso con `activeTab` (abrir el panel desde el icono). Se guardan en
+  `data/capturas`.
+- No vuelve a leer lecciones ya guardadas.
+
+Condiciones revisadas el 2026-12-26: las de LF Education, el sitio de Linux Foundation y Thought
+Industries no mencionan la automatización. Que no la mencionen no equivale a un permiso escrito.
+La ayuda de IA está prohibida en los exámenes.
+
+Probado: 275 pruebas en Linux con modelo simulado; observador y motor sobre una copia guardada del
+reproductor real de LFS101. Sin probar: el portal real en vivo, Windows y Qwen3 en las decisiones.
+
+## 0.7.0: agente autónomo de cursos (2026-12-26)
+- Una sola orden (botón "Iniciar agente"): identifica el curso, hace un plan, abre el índice, recorre las actividades, verifica cada acción, guarda lo leído y entrega un informe.
+- Se recupera de clics que no navegan y de enlaces rotos; límites de 120 acciones y 5 fallos seguidos; parada con `detener.bat`.
+- Pausar, reanudar y detener; el estado queda en la tabla `agent_runs` y sobrevive al cierre del panel.
+- Memoria local `memory_records` con plataforma, curso, actividad y fecha, sin duplicados y ocultando correos, claves y tokens. Documentos en `data/materiales`.
+- Ejercicios de práctica solo en páginas de ensayo, con Qwen3, máximo dos intentos. Las evaluaciones no se tocan.
+- En plataformas reales: reconoce la plataforma, abre menús y guarda la estructura visible. No abre lecciones, no responde y no guarda su texto.
+- Panel con dos pestañas: Agente y Conversación.
+- Plataforma de ensayo nueva en `demo/academia/`.
+
+## 0.6.2: el estudio de lecciones cortas e instrucciones compuestas (2026-12-26)
+- Causa de «Esta página casi no tiene texto»: se exigían 300 caracteres y las lecciones 2 a 5 de la demo tienen entre 157 y 175. Ahora bastan 60 caracteres y 10 palabras (300 para el texto de un marco).
+- En la lección 1 el texto está en un marco de otro origen: sin el permiso, el panel lo explica y ofrece el botón.
+- "Explica su contenido" y "esta lección con ejemplos" ya no se toman como un tema que buscar.
+- Una orden compuesta ejecuta las etapas en orden y muestra lo que hizo antes del estudio. Si no llega a la lección pedida, no estudia otra.
+- "Hazme cinco preguntas" devuelve cinco (tope de 8); "con ejemplos" añade ejemplos marcados como inventados por el modelo.
+- Pedir que abra un menú ya abierto dice que ya estaba abierto y la tarea termina bien.
+- La extracción deja fuera menús, pestañas, avisos de estado y enlaces sueltos de navegación.
+- La conversación de las páginas de prueba se conserva al cambiar de lección.
+- Cada petición de estudio deja una línea en `logs/estudio.jsonl`: caracteres, origen y si se envió al modelo (sin el texto).
+- `probar-estudio.bat`: resume, explica y pregunta sobre la demo con el Qwen3 del equipo.
+
+## 0.6.1: correcciones de la demo (2026-12-26)
+- `demo/guia.pdf` era un archivo de 15 bytes sin páginas. Ahora lo genera `scripts/generar_guia.py`: 3 páginas.
+- Demo rehecha: menú desplegable visible con 4 capítulos y 5 lecciones, enlaces anterior y siguiente, y respuesta en pantalla al pulsar `Mark complete` y `Submit` (antes no hacían nada visible).
+- `scripts/servidor_demo.py` sustituye a `http.server` en `demo.bat`: tipos MIME fijos, sin caché y sin el error 404 del icono.
+- El panel identifica capítulos de un índice con desplegables numerados, y entiende "de que trata X" y "qué trae X". Si el nombre no existe, lo dice en vez de contestar con otro capítulo.
+- "Expande el capítulo X" abre antes el índice si está cerrado.
+- "Siguiente lección" usa el enlace que la página llama así, aunque el menú esté cerrado.
+- `tests/test_demo_extremo.py`: pruebas de extremo a extremo con la demo servida por HTTP y la extensión cargada en Chromium.
+- Evaluación: las dos frases de reserva falladas pasan a ajuste y hay dos nuevas, escritas antes de cambiar las reglas.
+
+## 0.6.0: observar, actuar y estudiar (2026-12-26)
+- `extension/observador.js`: elementos, menús, documentos, marcos, progreso y evaluaciones a partir del DOM visible y atributos ARIA.
+- `extension/actuador.js` y `backend/agent/ciclo.py`: desplazar, abrir y cerrar menús, abrir documentos y, solo en páginas de prueba, lecciones. Cada acción se verifica; tope de 12 y alto tras dos fallos.
+- Estudio con Ollama (`backend/ia/contenido.py`, `backend/services/estudio.py`): resumen, explicación, conceptos y preguntas; resumen de capítulo y curso con lo estudiado.
+- Tablas nuevas `knowledge_items` y `agent_actions`.
+- Panel: tarea actual, resultados parciales, historial de acciones, resúmenes, errores en lenguaje claro y permiso para marcos.
+- Corregidas las tres frases falladas en la reserva; reserva nueva de 20 frases.
+- Ollama libera el modelo a los 2 minutos sin uso.
+
+## Panel lateral 0.5.0 (2026-12-26)
+- Panel de conversación en Chrome (`extension/panel.*`, `fondo.js`) y API `/panel`; sustituye a la ventana emergente.
+- Lectura del índice real de Thought Industries (`backend/adapters/silabo.py`): lecciones, temas, marcas de completada y lección activa. En la copia real: 19 capítulos y 74 lecciones (antes se contaba un tema como lección).
+- Respuestas separadas para pendientes, progreso, lecciones de un capítulo y estructura (`backend/agent/consultas.py`), varias consultas por mensaje, seguimiento ("¿y del 12?") y memoria del índice.
+- Las reglas corrigen al modelo entre herramientas parecidas; ejemplos en el prompt.
+- Evaluación con grupo de ajuste y de reserva (`backend/ia/evaluacion.py`).
+- Tabla nueva `chat_messages`. Las tablas anteriores no cambian.
+- Una instrucción no entendida ya no queda como tarea completada.
+
+## IA local y correcciones (2026-12-26)
+- Interfaz de proveedores de IA y Ollama (`qwen3:1.7b`) por API local, con JSON validado, límites, tiempo máximo y modo sin IA.
+- El modelo entiende instrucciones y solo puede pedir herramientas de lectura. Propone tipos y capítulos sin guardarlos.
+- `/ia/estado`, `/ia/interpretar`, `probar-ia.bat` y caja de instrucciones en la extensión 0.4.0.
+- Los rótulos como "Lesson complete" ya no se toman como nombres de lección.
+- Un reproductor de video en la página clasifica la actividad actual. "Feedback" es administrativa.
+- La copia de diagnóstico viene marcada en la extensión.
+
+## Menú de capítulos (2026-12-25)
+- El índice se reconoce en listas, árboles o bloques `div`; se guardan lecciones e indicadores tal como los muestra la página.
+- Porcentaje escrito ("40% complete") cuando no hay barra.
+- Pistas en el informe si no se encuentra el índice. Extensión 0.3.0 recuerda la casilla de diagnóstico.
+
+## Páginas internas de aprendizaje (2026-12-25)
+- Corregido: la página interna no se reconocía porque se exigía un título `h1`.
+- Reconocimiento por dirección, encabezados y menú lateral (`backend/adapters/aula.py`).
+- Capítulo y actividad actual (tabla nueva y `/cursos/{id}/actividad`).
+- Una lectura parcial ya no borra capítulos ni descripción. Estados `parcial` y `fallida`.
+- Extensión 0.2.0: espera contenido dinámico, incluye componentes y marcos del mismo sitio, copia de diagnóstico opcional.
+
+## Autenticación (2026-12-25)
+- Gestor `backend/auth`: estados de acceso, pausa de tareas, elección de navegador.
+- Extensión de Chrome y ruta `/importar` para cuentas que entran con Google.
+- 17 pruebas nuevas.
+
+## Agente multiplataforma (2026-12-25)
+- Adaptador generico, politica por sitio, registro de herramientas, motor con tareas y API `/tareas`.
+- `leer-curso.bat` acepta instrucciones escritas y la orden `vigilar`.
+
+## 2026-12-25
+- Adaptadores (`backend/adapters`), tabla `course_modules` y ruta `/cursos/{id}/modulos`.
+- `leer-curso.bat` y `probar.bat`. Repositorio Git inicializado, sin commits.
+- Motor de navegación (`backend/browser`) y reglas de seguridad (`backend/security`).
+- `sesion.bat`, `detener.bat`, `reanudar.bat`; `iniciar.bat` instala Chromium.
+
+## 2026-12-24
+- Se creó la carpeta del proyecto con la especificación y la documentación base.
+- Se añadió `scripts/diagnostico.ps1` (todavía sin probar en Windows).
+- Diagnóstico del equipo en `docs/DIAGNOSTICO.md`.
+- El proyecto pasó al Escritorio.
+- API base (FastAPI y SQLite), pruebas e `iniciar.bat`.

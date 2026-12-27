@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>Visor</title>
+<main>
+  <a id="empezar" href="#/lessons/uno">Begin Lesson</a>
+  <section id="b1" hidden>
+    <p>Primer bloque: una red une equipos que comparten datos mediante protocolos comunes.</p>
+    <!-- como en el aula real: el video va en un marco de otro origen, sin permiso -->
+    <iframe title="Video player" width="400" height="220" src="http://video.invalid/embed"></iframe>
+    <button id="transcripcion" aria-expanded="false">Video Transcript</button>
+    <div id="t" hidden><p>Transcripcion: el video explica como un conmutador reenvia las tramas.</p></div>
+    <button id="seguir">Continue</button>
+  </section>
+  <section id="b2" hidden>
+    <p>Segundo bloque: el enrutador conecta redes distintas y elige la ruta de cada paquete.</p>
+    <button>Mark as complete</button>
+  </section>
+</main>
+<script>
+  const ver = (id) => { document.getElementById(id).hidden = false; };
+  empezar.onclick = () => { ver('b1'); empezar.remove(); };
+  seguir.onclick = () => { ver('b2'); seguir.remove(); };
+  // tambien se registran los clics en enlaces
+  empezar.addEventListener('click', () => fetch('pulsado?Begin'));
+  transcripcion.onclick = () => { transcripcion.setAttribute('aria-expanded', 'true'); ver('t'); };
+  for (const b of document.querySelectorAll('button')) {
+    b.addEventListener('click', () => fetch('pulsado?' + encodeURIComponent(b.textContent)));
+  }
+</script>

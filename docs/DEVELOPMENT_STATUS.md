@@ -1,0 +1,58 @@
+# Estado del desarrollo (2026-12-26)
+
+## 0.9.0: probado solo en Linux, con modelo simulado
+
+Extension real en Chromium (incluida la tarea con el panel cerrado) y ejecutor de Playwright sobre
+la academia local. Falta: `verificar.bat` en Windows, el portal real de Linux Foundation, recuperar
+tras cerrar Chrome del todo y unificar `ciclo.py` y `motor.py`.
+
+## Confirmado en los registros de Windows (versión 0.6.2)
+256 pruebas. `probar-estudio.bat` con Qwen3 1.7B: 9 de 9 peticiones con el formato pedido; en lecciones muy cortas las preguntas se repiten en parte.
+
+## Probado solo en Linux (versión 0.7.0)
+- 273 pruebas, con modelo simulado. Tres de extremo a extremo del agente con la extensión en Chromium.
+- A mano en el panel lateral: una pulsación recorre la academia completa.
+- Sin probar: Windows, Qwen3 respondiendo ejercicios y el agente en plataformas reales.
+- No hecho: capturas de pantalla (Chrome exige permiso sobre todos los sitios), varias pestañas, adaptadores propios por plataforma, RAG.
+
+## Confirmado por el usuario en Windows (versión 0.6.1)
+226 pruebas. Con Qwen3 1.7B: ajuste 35/36 y reserva 19/20 con el motor combinado. El estudio de lecciones fallaba (corregido en 0.6.2).
+
+## Probado solo en Linux (versión 0.6.2)
+- 256 pruebas con un Ollama simulado.
+- A mano en el panel lateral de Chromium: resumen, explicación con ejemplos, cinco preguntas, las dos órdenes compuestas y el menú ya abierto.
+- Sin probar: Windows y la calidad de lo que genera Qwen3 (`probar-estudio.bat`).
+
+## Confirmado por el usuario en Windows (versión 0.5.0)
+165 pruebas. Ajuste 14/14 y reserva 17/20 con el motor híbrido. Qwen3 1.7B en GPU. Panel operativo y 19 capítulos, 74 lecciones en LFS101.
+
+## Probado solo en Linux (versión 0.6.1)
+- 226 pruebas. Reglas solas: ajuste 25/36, reserva 12/20. Falta medir con Qwen.
+- A mano en el panel lateral de Chromium, con los dos permisos aceptados: menú, capítulos, lecciones, resumen (Ollama simulado) y PDF de 3 páginas.
+
+## Probado solo en Linux (versión 0.6.0)
+- 212 pruebas.
+- Extensión en Chromium sobre `demo/` y sobre una copia estática de LFS101, con un Ollama simulado.
+- Reglas solas: ajuste 23/34, reserva nueva 12/20. Qwen3 sin medir con las frases nuevas.
+- No probado: panel lateral real, el diálogo de permiso de Chrome, marcos SCORM reales y la calidad de los resúmenes.
+
+## Sin determinar
+Si el marco SCORM del portal se deja leer (puede anidar marcos de otro origen). Términos de Thought Industries.
+
+## Siguiente
+1. En Windows: `probar.bat`, `probar-ia.bat`, `demo.bat` y después el curso real.
+2. Revisar `logs/pruebas.txt` y `logs/ia.txt`.
+
+## 0.8.0: plataformas reales
+
+| Capacidad | Linux Foundation (portal) | Otras plataformas |
+|---|---|---|
+| Reconocer plataforma y curso | Probado sobre copia real | Solo nombre |
+| Indice, completadas, evaluaciones | Probado sobre copia real | Sin adaptar |
+| Abrir lecciones completadas y temas | Implementado, sin probar en vivo | No |
+| Abrir pendientes | Con un clic por leccion | No |
+| Guardar texto y capturas | Implementado, sin probar en vivo | No |
+| Responder quizzes | No (no se abren) | No |
+| Ver videos, marcar completado | No | No |
+
+Sin probar: portal en vivo, Windows, Qwen3 como planificador.

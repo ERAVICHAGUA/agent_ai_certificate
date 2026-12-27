@@ -1,0 +1,63 @@
+{
+  "comentario": "Que se puede hacer en cada sitio. Solo lo edita una persona; el modelo no puede escribirlo.",
+  "por_defecto": {
+    "nivel": "pedido",
+    "acciones": ["leer", "desplazar", "desplegar", "guardar_estructura"],
+    "motivo": "Condiciones sin revisar"
+  },
+  "pruebas": {
+    "nivel": "acciones",
+    "acciones": ["leer", "desplazar", "desplegar", "volver", "navegar", "recorrer_reproductor", "abrir_pendiente", "guardar_estructura", "guardar_contenido", "capturar", "descargar", "responder", "playwright"],
+    "motivo": "Pagina de pruebas en este equipo"
+  },
+  "sitios": {
+    "udemy.com": {
+      "nivel": "manual",
+      "acciones": [],
+      "motivo": "Sus terminos prohiben el acceso automatizado",
+      "revisado": "2026-12-25"
+    },
+    "coursera.org": {
+      "nivel": "manual",
+      "acciones": [],
+      "motivo": "Sus terminos prohiben extraer datos con medios automatizados sin permiso escrito",
+      "fuente": "https://www.coursera.org/about/terms",
+      "revisado": "2026-12-26"
+    },
+    "certiprof.com": {
+      "nivel": "manual",
+      "acciones": [],
+      "motivo": "Sus terminos prohiben robots y herramientas de extraccion",
+      "fuente": "https://certiprof.com/es/policies/terms-of-service",
+      "revisado": "2026-12-26"
+    },
+    "platzi.com": {
+      "nivel": "pedido",
+      "acciones": ["leer", "desplazar", "desplegar", "guardar_estructura"],
+      "motivo": "Sus terminos prohiben copiar el contenido",
+      "fuente": "https://platzi.com/terminos/",
+      "revisado": "2026-12-26"
+    },
+    "training.linuxfoundation.org": {
+      "nivel": "vigilar",
+      "acciones": ["leer", "desplazar", "desplegar", "guardar_estructura"],
+      "motivo": "Sitio publico: solo lectura",
+      "revisado": "2026-12-25"
+    },
+    "trainingportal.linuxfoundation.org": {
+      "nivel": "vigilar",
+      "acciones": ["leer", "desplazar", "desplegar", "volver", "navegar", "guardar_estructura", "recorrer_reproductor"],
+      "marcos": ["https://scorm.thoughtindustries.com"],
+      "motivo": "Repaso de lecciones completadas. No se guarda contenido sin autorizacion",
+      "fuente": "https://training.linuxfoundation.org/about/policies-2-2026/self-paced-e-learning-course-terms-conditions/",
+      "revisado": "2026-12-26"
+    },
+    "linux.thoughtindustries.com": {
+      "nivel": "vigilar",
+      "acciones": ["leer", "desplazar", "desplegar", "volver", "navegar", "guardar_estructura", "recorrer_reproductor"],
+      "marcos": ["https://scorm.thoughtindustries.com"],
+      "motivo": "Repaso de lecciones completadas. No se guarda contenido sin autorizacion",
+      "revisado": "2026-12-26"
+    }
+  }
+}

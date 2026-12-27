@@ -1,0 +1,72 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 3 /Kids [5 0 R 7 0 R 9 0 R] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 6 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 543 >>
+stream
+BT /F2 15 Tf 56 780 Td (Guía del curso de ensayo \(1/3\): redes) Tj ET
+BT /F1 11 Tf 56 745 Td (Este material es inventado y solo sirve para probar CertiAgent.) Tj ET
+BT /F1 11 Tf 56 725 Td (Una red es un conjunto de equipos conectados que comparten recursos.) Tj ET
+BT /F1 11 Tf 56 705 Td (El router conecta redes distintas y decide por dónde enviar cada paquete.) Tj ET
+BT /F1 11 Tf 56 685 Td (El switch une los equipos de una misma red local.) Tj ET
+BT /F1 11 Tf 56 665 Td (Para practicar: dibuja la red de tu casa y señala el router.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 8 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+8 0 obj
+<< /Length 457 >>
+stream
+BT /F2 15 Tf 56 780 Td (Guía del curso de ensayo \(2/3\): direcciones y protocolos) Tj ET
+BT /F1 11 Tf 56 745 Td (Una dirección IP identifica a cada equipo dentro de una red.) Tj ET
+BT /F1 11 Tf 56 725 Td (TCP confirma la entrega de los datos y reenvía lo que se pierde.) Tj ET
+BT /F1 11 Tf 56 705 Td (UDP envía sin confirmar y por eso responde antes.) Tj ET
+BT /F1 11 Tf 56 685 Td (Una videollamada suele usar UDP; la descarga de un archivo usa TCP.) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 10 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+10 0 obj
+<< /Length 415 >>
+stream
+BT /F2 15 Tf 56 780 Td (Guía del curso de ensayo \(3/3\): el entorno de usuario) Tj ET
+BT /F1 11 Tf 56 745 Td (La interfaz gráfica muestra ventanas, iconos y menús.) Tj ET
+BT /F1 11 Tf 56 725 Td (En Linux, el gestor de sesión pide el usuario y abre el escritorio.) Tj ET
+BT /F1 11 Tf 56 705 Td (El entorno de usuario reúne cuentas, grupos y variables como PATH.) Tj ET
+BT /F1 11 Tf 56 685 Td (Fin de la guía.) Tj ET
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000133 00000 n 
+0000000230 00000 n 
+0000000332 00000 n 
+0000000468 00000 n 
+0000001062 00000 n 
+0000001198 00000 n 
+0000001706 00000 n 
+0000001843 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+2310
+%%EOF

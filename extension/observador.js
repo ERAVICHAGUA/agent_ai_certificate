@@ -1,0 +1,167 @@
+// Observa la pagina viva: DOM visible y nombres accesibles (ARIA, etiquetas, texto).
+// No depende de ninguna plataforma. Se inyecta en la pestana y en los marcos permitidos.
+function observar() {
+  const limpio = (t) => (t || '').replace(/\s+/g, ' ').trim();
+  const visible = (e) => {
+    const s = getComputedStyle(e);
+    return e.getClientRects().length > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+  };
+  // Los componentes (shadow DOM abierto) tambien se recorren
+  const todos = (raiz, salida = []) => {
+    for (const e of raiz.querySelectorAll('*')) {
+      salida.push(e);
+      if (e.shadowRoot) todos(e.shadowRoot, salida);
+    }
+    return salida;
+  };
+  const nombre = (e) => {
+    const ids = e.getAttribute('aria-labelledby');
+    const rotulo = ids && ids.split(/\s+/).map((i) => e.getRootNode().getElementById?.(i)?.innerText).join(' ');
+    return limpio(e.getAttribute('aria-label') || rotulo || e.innerText
+      || e.getAttribute('title') || e.querySelector('img[alt]')?.alt).slice(0, 120);
+  };
+  const tipoDe = (e) => {
+    const rol = e.getAttribute('role');
+    const etiqueta = e.tagName;
+    if (etiqueta === 'SUMMARY' || e.hasAttribute('aria-expanded')) return 'desplegable';
+    if (etiqueta === 'VIDEO' || etiqueta === 'AUDIO') return 'multimedia';
+    if (etiqueta === 'IFRAME' && /youtube|vimeo|wistia|player|video/i.test(e.src)) return 'multimedia';
+    if (etiqueta === 'A' && e.hasAttribute('href')) {
+      return /\.(pdf|docx?|pptx?|xlsx?|zip|epub)($|[?#])/i.test(e.href) ? 'documento' : 'enlace';
+    }
+    if (etiqueta === 'BUTTON' || rol === 'button') return 'boton';
+    if (etiqueta === 'PROGRESS' || rol === 'progressbar') return 'progreso';
+    if (rol === 'link') return 'enlace';
+    // el boton de una portada puede ser cualquier etiqueta: se reconoce por su rotulo
+    if (!e.children.length && /^(DIV|SPAN)$/.test(etiqueta) && !e.closest('a, button, [role=button]')
+        && /^((begin|start) (lesson|course)|continue|comenzar( la)? lecci[oó]n|continuar)$/i
+          .test(limpio(e.textContent)) && getComputedStyle(e).cursor === 'pointer') return 'boton';
+    return null;
+  };
+  const refs = [];
+  const elementos = [];
+  let evaluacion = false;
+  for (const e of todos(document.documentElement)) {
+    if (e.matches('form input[type=radio], form input[type=checkbox], [role=radiogroup]') && visible(e)
+        && !e.closest('nav, header, footer')) evaluacion = true;
+    const tipo = tipoDe(e);
+    if (!tipo || !visible(e) || elementos.length >= 600) continue;
+    const enlace = e.tagName === 'A' ? e.getAttribute('href') : null;
+    // Marca de completada tal como la declara la plataforma; se quita del nombre
+    const marca = e.querySelector('.completed__indicator');
+    let completada = null;
+    if (marca && /^lesson complete$/i.test(limpio(marca.textContent))) completada = true;
+    else if (marca && !limpio(marca.textContent) && !marca.querySelector('i')) completada = false;
+    // Temas dentro de la leccion abierta (portales de Thought Industries)
+    const tema = e.tagName === 'A' && Boolean(e.closest('.syllabus__topics'));
+    if (tema) completada = /lesson complete/i.test(e.querySelector('.sr-only')?.textContent || '');
+    const titulo = e.querySelector('.syllabus__lesson--title-text, [class*=topic][class*=title-text]');
+    const dato = {
+      ref: refs.length,
+      tipo,
+      completada,
+      tema,
+      nombre: titulo ? limpio(titulo.textContent).slice(0, 120) : nombre(e),
+      href: enlace && !/^(#|javascript:)/i.test(enlace) ? e.href.split(/[?#]/)[0] : null,
+      // enlace que solo cambia de vista dentro del reproductor (portada, subtemas)
+      ancla: enlace && /^#./.test(enlace) ? enlace.slice(0, 200) : null,
+      expandido: e.tagName === 'SUMMARY' ? e.parentElement.open
+        : e.hasAttribute('aria-expanded') ? e.getAttribute('aria-expanded') === 'true' : null,
+      controla: e.getAttribute('aria-controls'),
+      // un <button> fuera de un formulario no envia nada aunque su tipo sea submit
+      formulario: Boolean(e.closest('form')),
+      deshabilitado: Boolean(e.disabled) || e.getAttribute('aria-disabled') === 'true',
+      navegacion: Boolean(e.closest('nav, aside, [role=navigation]')),
+      actual: e.hasAttribute('aria-current') || e.classList.contains('active'),
+    };
+    if (tipo === 'progreso') dato.valor = e.getAttribute('aria-valuenow') || e.getAttribute('value');
+    refs.push(e);
+    elementos.push(dato);
+  }
+  // De que desplegable cuelga cada elemento (el capitulo de una leccion)
+  const rotulos = {};
+  elementos.forEach((d) => { if (d.controla) rotulos[d.controla] = d.nombre; });
+  elementos.forEach((d) => {
+    for (let p = refs[d.ref].parentElement; p; p = p.parentElement) {
+      if (p.id && rotulos[p.id]) { d.grupo = rotulos[p.id]; break; }
+    }
+  });
+
+  // Titulo del capitulo en los indices que no usan aria-controls
+  elementos.forEach((d) => {
+    const seccion = refs[d.ref].closest('.learner__sidebar-inner-list');
+    const cabecera = seccion?.querySelector('.syllabus__section-title');
+    if (!cabecera) return;
+    const numero = cabecera.querySelector('.syllabus__section-title-index');
+    d.grupo = limpio(cabecera.textContent).replace(limpio(numero?.textContent), '').trim().slice(0, 200);
+  });
+
+  // Ejercicios con opciones. Solo son de practica si la pagina lo dice y no habla de evaluacion.
+  const encabezado = limpio(`${document.title} ${document.querySelector('h1')?.innerText || ''}`);
+  const DE_PRACTICA = /pr[aá]ctica|practice|ejercicio/i;
+  const DE_EVALUACION = /evaluaci|examen|\bexam\b|assessment|calificad|graded|quiz|knowledge check|certificaci/i;
+  const ejercicios = [...document.querySelectorAll('form')].filter(visible).slice(0, 20).map((f) => {
+    const radios = [...f.querySelectorAll('input[type=radio]')].filter(visible).slice(0, 8);
+    if (radios.length < 2) return null;
+    const boton = f.querySelector('button, input[type=submit]');
+    const dentro = limpio(f.innerText);
+    return {
+      enunciado: limpio((f.querySelector('legend, p, h2, h3') || f).innerText).slice(0, 600),
+      opciones: radios.map((r) => ({ ref: refs.push(r) - 1,
+        texto: limpio(r.labels?.[0]?.innerText || r.value).slice(0, 300) })),
+      boton: boton ? refs.push(boton) - 1 : null,
+      practica: DE_PRACTICA.test(encabezado) && !DE_EVALUACION.test(`${encabezado} ${dentro}`),
+      resultado: limpio(f.querySelector('[role=status], [role=alert]')?.innerText).slice(0, 300),
+    };
+  }).filter(Boolean);
+  globalThis.certiagentRefs = refs;
+
+  // Texto principal: sin navegacion, cabecera, pie ni formularios
+  const principal = document.querySelector('main, [role=main], article') || document.body;
+  const partes = [];
+  const recorrer = (nodo) => {
+    if (partes.length > 4000) return;
+    if (nodo.nodeType === 3) { const t = limpio(nodo.textContent); if (t) partes.push(t); return; }
+    if (nodo.nodeType !== 1) return;
+    if (nodo.matches('script, style, noscript, nav, header, footer, aside, form, button, svg, '
+        + '[role=navigation], [role=menu], [role=tablist], [role=status], [aria-hidden=true]')) return;
+    // un enlace solo en su parrafo o vineta es navegacion, no contenido
+    if (nodo.matches('a[href]') && limpio(nodo.parentElement?.innerText) === limpio(nodo.innerText)) return;
+    if (!visible(nodo)) return;
+    nodo.childNodes.forEach(recorrer);
+    if (nodo.shadowRoot) nodo.shadowRoot.childNodes.forEach(recorrer);
+    if (/^(P|LI|H[1-6]|DIV|TR|PRE)$/.test(nodo.tagName)) partes.push('\n');
+  };
+  if (principal) recorrer(principal);
+  const texto = partes.join(' ').replace(/ ?\n[ \n]*/g, '\n').trim().slice(0, 30000);
+
+  const marcos = [...document.querySelectorAll('iframe[src]')]
+    .filter((m) => visible(m) && /^https?:/.test(m.src) && m.getBoundingClientRect().width > 200
+      && m.getBoundingClientRect().height > 150)
+    .map((m) => new URL(m.src).origin);
+  // Reproductores de video y audio: no hacen falta para leer la leccion ni se pide permiso por ellos
+  const DE_VIDEO = /youtube|youtu\.be|vimeo|wistia|brightcove|vidyard|kaltura|jwplayer|loom|video|media|articulateusercontent/i;
+  const enmarcados = [...document.querySelectorAll('iframe[src]')]
+    .filter((m) => visible(m) && /^https?:/.test(m.src));
+  const medios = enmarcados.filter((m) => DE_VIDEO.test(`${new URL(m.src).host} ${m.title}`))
+    .map((m) => new URL(m.src).origin);
+  const videos = medios.length + [...document.querySelectorAll('video')].filter(visible).length;
+  const progreso = (document.body?.innerText.match(/[^\n]{0,30}\b\d{1,3}\s?%[^\n]{0,20}/g) || [])
+    .filter((t) => /complet|progress|avance|progreso/i.test(t)).slice(0, 5).map(limpio);
+  return {
+    url: location.href.split(/[?#]/)[0],
+    origen: location.origin,
+    titulo: limpio(document.title).slice(0, 200),
+    encabezados: [...document.querySelectorAll('h1, h2, h3')].filter(visible).slice(0, 30)
+      .map((h) => limpio(h.innerText).slice(0, 150)),
+    elementos,
+    texto: texto.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[correo]'),
+    marcos: [...new Set(marcos)],
+    medios: [...new Set(medios)],
+    videos,
+    progreso,
+    evaluacion,
+    secreto: Boolean(document.querySelector('input[type=password]')),
+    ejercicios,
+  };
+}

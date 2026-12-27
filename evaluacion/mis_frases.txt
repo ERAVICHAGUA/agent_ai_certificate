@@ -1,0 +1,6 @@
+# Escribe aqui como preguntas tu. Formato: frase | herramienta
+# generate_summary (que falta), detect_progress (cuanto llevas), show_course_structure (capitulos),
+# list_chapter_lessons (un capitulo), extract_learning_materials, get_badge_information,
+# get_certificate_status, suggest_activity_types. Deja vacio si no debe hacer nada.
+# Ejemplo (quita el #):
+# cuanto me falta del curso | generate_summary

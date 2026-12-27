@@ -1,0 +1,128 @@
+# CertiAgent AI
+
+Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
+
+## 0.9.0: CertiAgent Core
+
+El panel da la orden y puede cerrarse: `extension/fondo.js` ejecuta y el backend decide. Recarga la
+extension en `chrome://extensions` despues de actualizar (pide dos permisos nuevos, sin avisos:
+`storage` y `alarms`).
+
+- Comprobar Qwen3 real: `verificar.bat` (con Ollama abierto). Informe en `logs/verificacion-qwen.json`.
+- Revisar lo ya guardado: `.venv\Scripts\python scripts\revisar_almacenado.py`. No borra nada.
+- Autorizar el guardado del contenido de un curso (solo si tienes ese permiso), en
+  `data/autorizaciones.json`:
+
+```json
+[{"curso": "https://sitio/ruta-del-curso", "autorizado_por": "quien lo autorizo", "fecha": "2026-12-26"}]
+```
+
+Las reglas por sitio estan en `backend/core/sitios.json`. Lo que sigue de este documento describe
+versiones anteriores; donde difiera, manda lo de arriba.
+
+## Estado
+
+Agente local para cursos con panel de control en Chrome (0.7.0): observa la página, abre menús, resume lecciones con Ollama y lleva el control de lo pendiente. La 0.7.0 todavía no se ha probado en Windows. Ver `ROADMAP.md`.
+
+## Cómo arrancar
+
+Haz doble clic en `iniciar.bat`. La primera vez crea el entorno `.venv` e instala las dependencias y Chromium (necesita internet). Luego abre http://127.0.0.1:8000/docs.
+
+Pruebas: `.venv\Scripts\python -m pytest`
+
+## Navegador
+
+- `sesion.bat`: abre el navegador del proyecto para que inicies sesión a mano. La sesión queda en `browser-profile/`, que contiene tus cookies: no la compartas.
+- `detener.bat` y `reanudar.bat`: parada de emergencia de la automatización.
+- Las acciones quedan en `logs/acciones.jsonl`.
+
+## Iniciar sesión
+Escribes tú tus datos en la ventana. CertiAgent no los guarda ni los lee.
+
+- Con usuario y clave de la plataforma: `leer-curso.bat` o `sesion.bat`. La sesión queda en `browser-profile/`.
+- Con Google: no funciona en ese navegador. Usa la extensión en tu Chrome.
+- Para probar Chrome o Edge instalados: `set CERTIAGENT_NAVEGADOR=chrome` antes de ejecutar. Google los rechaza igual porque siguen automatizados.
+
+## Agente autónomo (0.7.0)
+Prueba con la plataforma de ensayo:
+
+1. Abre `iniciar.bat` y `demo.bat`, y recarga la extensión en `chrome://extensions`.
+2. Entra a http://127.0.0.1:8010/academia/index.html y abre el panel.
+3. Pestaña "Agente", botón "Iniciar agente". Acepta el permiso de Chrome una vez.
+4. No escribas nada más. Al final aparece el informe.
+
+Qué esperar: 6 actividades leídas o resueltas, la evaluación final pendiente para ti y "Anexo retirado" bloqueado porque su enlace está roto a propósito. El primer clic en "TCP y UDP" también falla a propósito. Sin Ollama los ejercicios quedan sin resolver.
+
+"Leída" significa que el agente la leyó y guardó su texto. No cuenta como estudiada por ti ni marca progreso.
+
+En plataformas reales (Linux Foundation, Cisco, Platzi, CertiProf, Coursera, Microsoft Learn, edX, Google Skillshop y otras) el agente solo reconoce la plataforma, abre menús y guarda la estructura que se ve. Sus condiciones no están revisadas y abrir una lección puede registrarla como vista. Udemy no se lee.
+
+Parada de emergencia: `detener.bat` (se quita con `reanudar.bat`).
+
+## Panel lateral en tu Chrome (extensión 0.7.0)
+1. Abre `chrome://extensions`, activa el modo de desarrollador y carga la carpeta `extension` (si ya la tenías, pulsa recargar). Requiere Chrome 116 o posterior.
+2. Deja abierta la ventana de `iniciar.bat`.
+3. Entra a tu curso, pulsa el icono de CertiAgent y se abre el panel. La primera vez en cada sitio, Chrome pide permiso para leerlo.
+4. Recarga la página del curso (F5) y escribe.
+
+| Para | Escribe, por ejemplo |
+|---|---|
+| Saber qué hay | "¿Qué hay en esta página?" |
+| Pendientes y avance | "¿Qué me falta?", "¿Cuánto llevo?", "Lecciones de este capítulo" |
+| Actuar | "Abre el menú", "Expande todos los capítulos", "Baja", "Abre el pdf" |
+| Estudiar | "Resume esta lección", "Explica qué es un router", "Conceptos importantes", "Hazme cinco preguntas de práctica", "Explícame esta lección con ejemplos", "Abre la lección X y resume su contenido" |
+| Capítulo o curso | "Resume el capítulo", "Resumen general del curso" (usa lo que ya estudiaste) |
+
+Una lección necesita al menos 60 caracteres y 10 palabras de texto propio. Cada respuesta termina diciendo cuántos caracteres usó y de dónde salieron, y `logs/estudio.jsonl` guarda ese dato (sin el texto). Los ejemplos los inventa el modelo.
+
+Si el texto de la lección está en un marco de otro sitio, aparece el botón "Permitir leer el marco". Chrome pide tu permiso y puedes retirarlo en los ajustes de la extensión.
+
+Lo que no hace: completar o marcar lecciones, responder evaluaciones, enviar formularios ni abrir lecciones en plataformas reales (abrirlas puede registrarlas como vistas). En Udemy no lee ni actúa.
+
+No lee cookies ni valores de formularios. La página puede contener tu nombre; se queda en tu equipo. De las lecciones se guarda el resumen, los conceptos y las preguntas, no el texto. Con la casilla de diagnóstico marcada se guarda una copia de la página en `logs/capturas`.
+
+## Probar sin usar tu curso
+Con `iniciar.bat` abierto, ejecuta `demo.bat` y entra a http://127.0.0.1:8010/curso.html. Es un curso inventado con un menú de 4 capítulos y 5 lecciones, un marco de otro origen, un PDF de 3 páginas, una evaluación (`evaluacion.html`) y un botón (`Mark complete`) que el agente no debe pulsar. Solo ahí puede abrir lecciones.
+
+Órdenes para probar: "abre el menu", "expande todos los capitulos", "expande el capitulo graphical interface", "abre la leccion sesiones graficas", "abre la siguiente leccion", "muestra los capitulos", "de que trata user environment", "abre el pdf". Para "resume esta leccion" en la primera lección, pulsa antes "Permitir leer el marco".
+
+Para ver las respuestas del Qwen3 de tu equipo sobre la demo, ejecuta `probar-estudio.bat` (no necesita `demo.bat` y no usa tu base de datos) y lee `logs/estudio-qwen.txt`. El programa solo comprueba el formato; si el contenido es correcto lo juzgas tú.
+
+## Usar el agente
+1. Doble clic en `leer-curso.bat`.
+2. Abre tu curso en el navegador que aparece.
+3. Escribe lo que quieres: `analiza el curso`, `qué módulos me faltan`, `revisa mi progreso`, `tiene insignia en Credly`.
+4. `vigilar` lee solo cada curso que abras (por ahora, Linux Foundation). `reanudar` sigue una tarea pausada, `c` captura la página, `s` sale.
+
+No hace clics, no responde evaluaciones y no lee Udemy. Tareas: http://127.0.0.1:8000/docs (`/tareas`).
+
+## IA local (opcional, gratis)
+1. Instala Ollama desde https://ollama.com/download/windows (`OllamaSetup.exe`; pide Windows 10 22H2 o posterior y, con NVIDIA, controlador 551.61 o posterior).
+2. En PowerShell: `ollama pull qwen3:1.7b` (descarga de 1,4 GB).
+3. Ejecuta `probar-ia.bat`. El resultado queda en `logs/ia.txt`.
+
+Sin Ollama todo sigue funcionando con reglas fijas. Para apagar la IA: `set CERTIAGENT_IA=off`. Otro modelo: `CERTIAGENT_MODELO`.
+El modelo solo elige herramientas de lectura; sus propuestas no se guardan. En preguntas sobre pendientes, progreso, lecciones de un capítulo o estructura, las reglas fijas corrigen al modelo si discrepan.
+
+`probar-ia.bat` mide por separado reglas, modelo y combinado. Para medir con tus propias frases, añádelas en `evaluacion/mis_frases.txt`.
+
+## Diagnóstico del equipo
+
+Está en `docs/DIAGNOSTICO.md`. `scripts/diagnostico.ps1` permite repetirlo (opcional).
+
+## Documentos
+
+- `PROJECT_SPEC.md`: especificación completa.
+- `AGENTS.md`: reglas para quien programe en el repositorio.
+- `ROADMAP.md`: pasos y estado.
+- `docs/DIRECCION.md`: dirección actual del proyecto.
+- `CHANGELOG.md`: historial.
+- `docs/ARCHITECTURE.md`: diseño previsto.
+- `docs/DEVELOPMENT_STATUS.md`: dónde quedó el trabajo.
+
+## Agente en el portal de Linux Foundation (0.8.0)
+
+1. Arranca `iniciar.bat` y recarga la extensión en `chrome://extensions`.
+2. Abre una lección de tu curso y abre CertiAgent desde su icono (así funcionan las capturas).
+3. Pulsa «Iniciar agente». Recorre las lecciones que ya tienes completadas y las guarda.
+4. Al terminar propone la primera pendiente. Ábrela con su botón solo si la vas a estudiar.

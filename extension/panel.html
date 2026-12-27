@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CertiAgent</title>
+<link rel="stylesheet" href="panel.css">
+<header>
+  <strong>CertiAgent</strong>
+  <span id="backend" class="estado">Backend</span>
+  <span id="ollama" class="estado">Ollama</span>
+</header>
+<div id="pagina"><b id="titulo">Sin página</b><small id="direccion"></small></div>
+<nav id="pestanas">
+  <button id="tabAgente" class="activa">Agente</button>
+  <button id="tabChat">Conversación</button>
+</nav>
+<section id="agente">
+  <textarea id="objetivo" rows="2" maxlength="500" aria-label="Objetivo">Completa todo lo permitido de este curso</textarea>
+  <div class="botones">
+    <button id="iniciar">Iniciar agente</button>
+    <button id="agentePausar" disabled>Pausar</button>
+    <button id="agenteReanudar" disabled>Reanudar</button>
+    <button id="agenteDetener" disabled>Detener</button>
+  </div>
+  <button id="agentePermitir" hidden>Permitir leer el marco</button>
+  <button id="agenteProponer" hidden></button>
+  <p id="agenteAviso" role="status"></p>
+  <dl>
+    <dt>Objetivo actual</dt><dd id="agenteObjetivo">Ninguno</dd>
+    <dt>Plataforma</dt><dd id="agentePlataforma">Sin detectar</dd>
+    <dt>Curso</dt><dd id="agenteCurso">Sin identificar</dd>
+    <dt>Estado</dt><dd id="agenteEstado">Sin iniciar</dd>
+    <dt>Acción actual</dt><dd id="agenteAccion">Ninguna</dd>
+    <dt>Capturas</dt><dd id="agenteCapturas">sin probar</dd>
+  </dl>
+  <details open><summary>Plan de ejecución</summary><ol id="agentePlan"></ol></details>
+  <details open><summary>Acciones y resultados verificados</summary><ol id="agenteHistorial"></ol></details>
+  <details open><summary>Quién decidió (modelo o regla)</summary><ul id="agenteDecisiones"></ul></details>
+  <details open><summary>Errores y bloqueos</summary><ul id="agenteErrores"></ul></details>
+  <details open><summary>Información guardada</summary><ul id="agenteGuardado"></ul></details>
+  <details id="agenteInformeCaja" hidden open><summary>Informe final</summary><pre id="agenteInforme"></pre></details>
+</section>
+<div id="chat" hidden>
+<main id="conversacion" aria-live="polite"></main>
+<section id="tarea" hidden>
+  <p id="fase"></p>
+  <ol id="pasos"></ol>
+  <div class="botones">
+    <button id="pausar">Pausar</button>
+    <button id="reanudar" hidden>Reanudar</button>
+    <button id="detener">Detener</button>
+  </div>
+</section>
+<footer>
+  <button id="permitir" hidden></button>
+  <div id="sugerencias">
+    <button>¿Qué me falta?</button>
+    <button>¿Cuánto llevo?</button>
+    <button>Muestra los capítulos</button>
+    <button>Lecciones de este capítulo</button>
+    <button>Resume esta lección</button>
+    <button>Hazme preguntas de práctica</button>
+  </div>
+  <form id="formulario">
+    <textarea id="instruccion" rows="2" maxlength="500" placeholder="Pregunta sobre el curso abierto"></textarea>
+    <button id="enviar">Enviar</button>
+  </form>
+  <details><summary>Resúmenes guardados</summary><ul id="resumenes"></ul>
+    <button id="borrarResumenes">Borrar resúmenes</button></details>
+  <details><summary>Historial de acciones</summary><ul id="acciones"></ul></details>
+  <details><summary>Herramientas disponibles</summary><ul id="herramientas"></ul></details>
+  <details><summary>Registro</summary><ul id="registro"></ul></details>
+  <details>
+    <summary>Ajustes</summary>
+    <label><input type="checkbox" id="diagnostico"> Guardar copia de la página para diagnosticar (queda en tu PC)</label>
+    <button id="borrar">Borrar historial</button>
+    <p id="version"></p>
+  </details>
+</footer>
+</div>
+<script src="nucleo.js"></script>
+<script src="limpiar.js"></script>
+<script src="observador.js"></script>
+<script src="actuador.js"></script>
+<script src="panel.js"></script>
+<script src="agente.js"></script>
