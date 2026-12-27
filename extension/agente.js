@@ -29,8 +29,10 @@ function botones() {
   $('agentePausar').disabled = ocupadoAgente || estado !== 'en_curso';
   $('agenteDetener').disabled = ocupadoAgente
     || !['en_curso', 'pausada', 'esperando_permiso'].includes(estado);
+  const revision = estado === 'terminada_con_pendientes' && tarea?.cobertura?.revisables > 0;
+  $('agenteReanudar').textContent = revision ? 'Revisar pendientes' : 'Reanudar';
   $('agenteReanudar').disabled = sigue
-    || !['pausada', 'detenida', 'bloqueada', 'esperando_permiso'].includes(estado);
+    || !(revision || ['pausada', 'detenida', 'bloqueada', 'esperando_permiso'].includes(estado));
   $('enviar').disabled = sigue;
 }
 
@@ -52,6 +54,14 @@ function pintar() {
   $('agenteAvance').textContent = avance
     ? avance.inspeccionadas + ' de ' + avance.detectadas + ' detectadas (no es progreso oficial)'
     : 'Sin evidencia de inspección';
+  const c = tarea.cobertura;
+  $('agenteCobertura').textContent = c
+    ? c.lecciones_verificadas + '/' + c.lecciones_detectadas + ' actividades verificadas · '
+      + c.subpaginas_inspeccionadas + '/'
+      + c.subpaginas_detectadas + ' subpáginas inspeccionadas · '
+      + c.sin_indice_confirmado + ' índices sin confirmar · '
+      + c.cuestionarios_personales + ' cuestionarios personales'
+    : 'Sin detalle de cobertura';
   $('agentePlan').replaceChildren();
   tarea.plan.forEach((p) => crear($('agentePlan'), 'li',
     p.texto + ': ' + PASOS[p.estado] + (p.nota ? ' (' + p.nota + ')' : ''), p.estado));

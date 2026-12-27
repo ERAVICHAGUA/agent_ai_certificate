@@ -1,5 +1,32 @@
 # Cambios
 
+## 0.9.7 - 2026-12-27 (páginas individuales y cobertura)
+
+- Ejecución real #6 aportada: 505 acciones, 12/74 inspeccionadas, 35 pendientes
+  académicas y 8 bloqueadas. El observador eliminaba el parámetro de paginación
+  del aula. Se conserva únicamente page numérico en rutas conocidas, sin otros
+  parámetros, y se identifica la página por su URL y título observado.
+- Los subtemas con enlace distinto se ordenan por posición y se vinculan al padre.
+  Una lección con subpáginas detectadas no se da por verificada hasta comprobarlas;
+  temas sin enlace o índice sin confirmar quedan registrados. No se inventan URLs.
+- Se sustituye el tope de 80 bloques por detección de estado repetido y un máximo
+  de seguridad de 500 acciones por reproductor. Se recuerdan las rutas internas
+  legibles tras agotar sus controles; no se vuelven a abrir por el mero hecho de
+  estar en el menú. El tope global, la parada y la verificación se mantienen.
+- La carga del aula tiene hasta cinco observaciones. Segunda ronda técnica
+  acotada para fallos recuperables; no repite un clic sin efecto ni consulta al
+  modelo para saltar una próxima actividad determinista.
+- El botón «Revisar pendientes» permite reanudar una tarea parcial y verificar
+  lecturas bloqueadas o antiguas sin identidad de página, conservando ID e historial.
+  Solo reabre lecturas oficialmente completadas; no modifica progreso académico.
+- El panel diferencia cobertura de actividades y subpáginas, índices sin confirmar
+  y cuestionarios personales. Las prácticas autorizadas conservan la resolución y
+  verificación con IA local. No se habilitan evaluaciones personales ni nuevas
+  plataformas, permisos, dependencias o modelos.
+- Pruebas dirigidas en Linux; falta validación de Chrome, Windows, Qwen3 y el
+  reproductor activo. Las pruebas no acreditan cobertura de componentes ocultos.
+
+
 ## 0.9.6 - 2026-12-27 (fluidez del recorrido)
 
 - En la ejecución real #6 de 0.9.5, tras unos 26 minutos el panel mostraba una de

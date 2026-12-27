@@ -141,11 +141,10 @@ def test_un_marco_ilegible_tiene_reintentos_y_causa(base, estado_marco):  # noqa
         agente.verificar(True, "", dentro)
         accion, _ = agente.paso(dentro, [])
     uno = agente.e["actividades"][PORTAL + "uno"]
-    assert len(acciones) == 2 and uno["estado"] == "bloqueada"
+    assert len(acciones) == autonomia.MAX_ESPERAS_AULA - 1 and uno["estado"] == "bloqueada"
     assert "marco" in uno["nota"] or "reproductor" in uno["nota"]
     assert accion["href"] == PORTAL + "tres"  # sigue con lo demas
-    assert any(d["quien"] == "modelo" for d in agente.e["decisiones"])
-    assert any(d["quien"] == "memoria" for d in agente.e["decisiones"])
+    assert any("Espero la carga" in d["que"] for d in agente.e["decisiones"])
 
 
 def test_un_video_o_marco_interno_no_pide_permiso(base):  # noqa: F811

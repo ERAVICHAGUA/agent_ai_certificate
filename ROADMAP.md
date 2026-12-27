@@ -4,8 +4,9 @@
 
 1. 0.9.4: primera estabilización de evidencia, jerarquía descubierta y estados de ejecución
    (implementada, pruebas dirigidas en Linux; validación real pendiente).
-2. Validar en Windows con la extensión y Qwen3 real, una sola ejecución controlada, sin
-   depender de los clics repetidos del usuario.
+2. 0.9.7: separar subpáginas detectadas, recuperación de lecturas autorizadas y
+   evidencia de cobertura (implementada). Validar con Windows y Qwen3 real usando
+   «Revisar pendientes», sin recrear la tarea ni repetir pruebas extensas.
 3. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
    medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
 4. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.

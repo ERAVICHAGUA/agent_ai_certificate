@@ -1,5 +1,29 @@
 # Estado del desarrollo (2026-12-27)
 
+## 0.9.7: identidad de páginas, recuperación y cobertura
+
+El informe de la ejecución #6 con motor 0.9.6 mostró 12/74 inspecciones, 8
+bloqueadas y 35 pendientes académicas. Se preserva page numérico en el aula,
+se separa la evidencia de cada página y se registra cuando no se puede inventariar
+el índice. El padre agrupa únicamente sus subpáginas detectadas, no supone
+cobertura del material oculto. Para recuperar la tarea se añade «Revisar pendientes»,
+que conserva ID, historial y datos. Revalidar lecturas anteriores sin identidad de
+página no es repetir una evidencia actualmente verificable.
+
+La prevención de ciclos usa el estado semántico del marco aun si cambia su ID.
+Se amplía el máximo de seguridad a 500 bloques y la espera del aula a cinco
+observaciones, con recuperación técnica acotada. La clasificación de cuestionarios
+personales no se convierte en permiso para responderlos. La práctica autorizada
+sigue usando el modelo local y verificando su respuesta; no se amplían las reglas
+por sitio. No se cambia el esquema SQLite ni las dependencias.
+
+95 pruebas dirigidas aprobadas (2 de navegador excluidas). Suite completa: 247
+aprobadas, 7 fallidas y 106 errores; Chromium de Playwright no está disponible.
+Ruff y la sintaxis JavaScript pasan. Las prácticas se probaron con modelo simulado.
+Falta comprobar la estructura y marcas de completada de los subtemas reales en
+Windows y medir el recorrido con Qwen3 real. No se garantiza la cobertura total.
+
+
 ## 0.9.6: recorrido más fluido y medible
 
 La ejecución #6 de 0.9.5 avanzaba dentro del reproductor, pero mostraba 1/74

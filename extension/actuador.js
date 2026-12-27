@@ -92,6 +92,14 @@ function actuar(accion) {
         return fin(false, 'Es una evaluación: la abres tú');
       }
       if (!real || new URL(enlace.href).origin !== location.origin) return fin(false, 'No es un enlace de este sitio');
+      if (accion.href) {
+        const esperado = new URL(accion.href), actual = new URL(enlace.href);
+        if (esperado.origin !== actual.origin || esperado.pathname !== actual.pathname
+            || (esperado.searchParams.has('page')
+              && actual.searchParams.get('page') !== esperado.searchParams.get('page'))) {
+          return fin(false, 'El enlace cambió de página desde que se observó');
+        }
+      }
       setTimeout(() => enlace.click(), 50);
       return fin(true, '');
     }

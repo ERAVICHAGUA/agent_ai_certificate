@@ -80,7 +80,6 @@ async function concedidosDe(origenes = []) {
 
 // La pestana y los marcos para los que ya hay permiso
 async function leerPestana(id, rapida = false) {
-  const actual = await chrome.tabs.get(id);
   if (!rapida) await chrome.scripting.executeScript({ target: { tabId: id }, func: esperar });
   let cima;
   let dentro;
@@ -109,7 +108,7 @@ async function leerPestana(id, rapida = false) {
     evaluacion: r.result.evaluacion,
     controles: r.result.elementos.filter(esControl).slice(0, 80),
   }));
-  return { url: actual.url.split(/[?#]/)[0], observacion, marcos };
+  return { url: observacion.url, observacion, marcos };
 }
 
 // Solo si el backend lo permite en este sitio, y solo la pestana del curso cuando esta a la vista
@@ -148,7 +147,12 @@ async function asentada(id, destino) {
   for (let i = 0; i < 25; i += 1) {
     await dormir(400);
     const tab = await chrome.tabs.get(id);
-    if (destino && !tab.url.startsWith(destino)) continue;
+    if (destino) {
+      const actual = new URL(tab.url), esperado = new URL(destino);
+      if (actual.origin !== esperado.origin || actual.pathname !== esperado.pathname
+          || (esperado.searchParams.has('page')
+            && actual.searchParams.get('page') !== esperado.searchParams.get('page'))) continue;
+    }
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: id }, func: () => `${document.title}|${document.body?.innerText.length}`,
     });

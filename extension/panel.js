@@ -56,6 +56,13 @@ async function detectarPagina() {
   pestana = actual;
   $('titulo').textContent = actual?.title || 'Sin página';
   $('direccion').textContent = actual?.url?.split(/[?#]/)[0] || '';
+  if (actual?.url) {
+    const u = new URL(actual.url), n = u.searchParams.get('page');
+    if (u.protocol === 'https:' && ['trainingportal.linuxfoundation.org', 'linux.thoughtindustries.com'].includes(u.hostname)
+        && u.pathname.startsWith('/learn/course/') && /^[1-9][0-9]{0,4}$/.test(n || '')) {
+      $('direccion').textContent += '?page=' + n;
+    }
+  }
   if (cambio && !trabajo) {
     $('permitir').hidden = true;
     await historial();

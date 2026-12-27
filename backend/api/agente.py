@@ -187,6 +187,7 @@ def _publico(
             "inspeccionadas": sum(autonomia.evidencia_valida(a) for a in e["actividades"].values()),
             "detectadas": len(e["actividades"]),
         },
+        "cobertura": autonomia.cobertura(e),
         "informe_final": plan[-1]["estado"] == autonomia.HECHA,
         "rendimiento": e.get("rendimiento", {}),
         "propuesta": e.get("propuesta"),
@@ -333,9 +334,13 @@ def reanudar(identificador: int, datos: Vista, request: Request):
     with Session(request.app.state.motor, expire_on_commit=False) as s:
         fila = _fila(s, identificador)
         _mismo_curso(fila, datos.url)
-        if fila.estado not in (*ABIERTOS, "detenida"):
+        if fila.estado not in (*ABIERTOS, "detenida", "terminada_con_pendientes"):
             raise HTTPException(409, "Esa tarea ya termino")
         e = fila.datos
+        if fila.estado == "terminada_con_pendientes":
+            if not autonomia.revisar_pendientes(e):
+                raise HTTPException(409, "No hay lecturas tecnicas autorizadas para revisar")
+
         e.update(accion=None, fallos=0, bloqueo=None, nivel=nivel, motivo=motivo, desplegados=[])
         e["firmas"] = {}
         e["intervenciones"] = e.get("intervenciones", 0) + 1

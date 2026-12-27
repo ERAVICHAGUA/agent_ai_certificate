@@ -2,6 +2,20 @@
 // No depende de ninguna plataforma. Se inyecta en la pestana y en los marcos permitidos.
 function observar() {
   const limpio = (t) => (t || '').replace(/\s+/g, ' ').trim();
+  // No guardar tokens ni parámetros de sesión. Las páginas del aula sí tienen
+  // una identidad propia, diferente de la raíz de la lección.
+  const urlPagina = (valor, conservar = true) => {
+    const u = new URL(valor, location.href);
+    const paginas = u.searchParams.getAll('page');
+    const pagina = conservar && u.protocol === 'https:'
+      && ['trainingportal.linuxfoundation.org', 'linux.thoughtindustries.com'].includes(u.hostname)
+      && u.pathname.startsWith('/learn/course/') && paginas.length === 1
+      && /^[1-9][0-9]{0,4}$/.test(paginas[0]) ? paginas[0] : null;
+    u.search = pagina ? '?page=' + pagina : '';
+    u.hash = '';
+    u.username = ''; u.password = '';
+    return u.href;
+  };
   const visibilidad = new WeakMap();
   const visible = (e) => {
     if (visibilidad.has(e)) return visibilidad.get(e);
@@ -33,6 +47,7 @@ function observar() {
     if (etiqueta === 'SUMMARY' || e.hasAttribute('aria-expanded')) return 'desplegable';
     if (etiqueta === 'VIDEO' || etiqueta === 'AUDIO') return 'multimedia';
     if (etiqueta === 'IFRAME' && /youtube|vimeo|wistia|player|video/i.test(e.src)) return 'multimedia';
+    if (etiqueta === 'A' && e.closest('.syllabus__topics') && !e.hasAttribute('href')) return 'enlace';
     if (etiqueta === 'A' && e.hasAttribute('href')) {
       return /\.(pdf|docx?|pptx?|xlsx?|zip|epub)($|[?#])/i.test(e.href) ? 'documento' : 'enlace';
     }
@@ -70,8 +85,12 @@ function observar() {
     if (marca && /^lesson complete$/i.test(limpio(marca.textContent))) completada = true;
     else if (marca && !limpio(marca.textContent) && !marca.querySelector('i')) completada = false;
     // Temas dentro de la leccion abierta (portales de Thought Industries)
-    const tema = e.tagName === 'A' && Boolean(e.closest('.syllabus__topics'));
-    if (tema) completada = /lesson complete/i.test(e.querySelector('.sr-only')?.textContent || '');
+    const tema = ['enlace', 'boton'].includes(tipo) && Boolean(e.closest('.syllabus__topics'));
+    if (tema) {
+      const indicador = limpio(e.querySelector('.sr-only')?.textContent);
+      if (/^lesson complete$/i.test(indicador)) completada = true;
+      else if (marca || /incomplete|not complete|not started/i.test(indicador)) completada = false;
+    }
     const titulo = e.querySelector('.syllabus__lesson--title-text, [class*=topic][class*=title-text]');
     const dato = {
       ref: refs.length,
@@ -80,7 +99,8 @@ function observar() {
       completada,
       tema,
       nombre: titulo ? limpio(titulo.textContent).slice(0, 120) : nombre(e),
-      href: enlace && !/^(#|javascript:)/i.test(enlace) ? e.href.split(/[?#]/)[0] : null,
+      href: enlace && /^https?:/i.test(e.href) && !/^(#|javascript:)/i.test(enlace)
+        ? urlPagina(e.href, tema || !e.querySelector('.syllabus__lesson--title-text')) : null,
       // enlace que solo cambia de vista dentro del reproductor (portada, subtemas)
       ancla: enlace && /^#./.test(enlace) ? enlace.slice(0, 200) : null,
       expandido: e.tagName === 'SUMMARY' ? e.parentElement.open
@@ -183,7 +203,7 @@ function observar() {
   const progreso = (document.body?.innerText.match(/[^\n]{0,30}\b\d{1,3}\s?%[^\n]{0,20}/g) || [])
     .filter((t) => /complet|progress|avance|progreso/i.test(t)).slice(0, 5).map(limpio);
   return {
-    url: location.href.split(/[?#]/)[0],
+    url: urlPagina(location.href),
     origen: location.origin,
     firmaTexto,
     rutaInterna: location.hash.startsWith('#/') ? location.hash.split('?')[0].slice(0, 200) : null,

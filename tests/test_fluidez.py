@@ -71,10 +71,9 @@ def test_no_reabre_un_subtema_actual_o_ya_confirmado(base):  # noqa: F811
     assert accion["ancla"] == "#/b"
     m.verificar(True, "", o, [marco(a, b, ruta_interna="#/b")])
     siguiente, _ = m.paso(o, [marco(a, b, ruta_interna="#/b")])
-    assert siguiente["ancla"] == "#/a"
-    m.verificar(True, "", o, [marco(a, b, ruta_interna="#/a")])
-    siguiente, _ = m.paso(o, [marco(a, b, ruta_interna="#/a")])
     assert not siguiente or siguiente.get("ancla") not in ("#/a", "#/b")
+    visto = m.e["actividades"][PORTAL + "uno"]["visto"]
+    assert set(visto["rutas_leidas"]) == {SCORM + "|#/a", SCORM + "|#/b"}
 
 
 def test_no_inicia_laboratorio_personal_del_portal(base):  # noqa: F811

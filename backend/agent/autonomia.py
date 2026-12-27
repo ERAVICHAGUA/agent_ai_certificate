@@ -21,7 +21,7 @@ from backend import config
 from backend.adapters.aula import clave as slug_de
 from backend.adapters.aula import desde_slug, ruta_de_aula
 from backend.adapters.base import clasificar
-from backend.agent import memoria
+from backend.agent import memoria, paginas
 from backend.agent.ciclo import AJENOS, CAPITULO, INDICE, MENU
 from backend.agent.observacion import Elemento, Observacion, TextoMarco
 from backend.agent.planificador import normalizar
@@ -43,7 +43,8 @@ ACCION_DE = {
 MAX_FALLOS = 5  # seguidos
 MAX_INTENTOS = 3  # por actividad
 MAX_RESPUESTAS = 2  # por ejercicio
-MAX_BLOQUES = 80  # pulsaciones dentro del reproductor de una leccion
+MAX_BLOQUES = 500  # tope de seguridad; no detener a los 80 si sigue cambiando el contenido
+MAX_ESPERAS_AULA = 5  # espera acotada si el reproductor aún no aparece
 MAX_ESPERAS = 3  # lecturas de un reproductor que aun no ha pintado nada
 AVANZAR = r"^((begin|start) (lesson|course)|continue|comenzar( la)? leccion|continuar)$"
 # Las marcas de versiones anteriores daban por vista una portada: ya no cuentan
@@ -53,7 +54,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.6"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.7"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -195,10 +196,48 @@ def nombre_curso(o: Observacion) -> str:
     return (o.encabezados[0] if o.encabezados else o.titulo) or "Curso sin titulo"
 
 
+def reiniciar_lectura(a: dict, nota: str) -> None:
+    """Deja las pruebas previas como historial, no como cobertura de un nuevo intento."""
+    if visto := a.pop("visto", None):
+        a["intento_anterior"] = {
+            k: visto.get(k, 0) for k in ("bloques", "desplegados", "temas", "caracteres")
+        }
+    if evidencia := a.pop("evidencia", None):
+        a["evidencia_anterior"] = evidencia
+    a.update(estado=PENDIENTE, intentos=0, esperas=0, nota=nota, reintentable=False)
+    a.pop("reapertura_padre", None)
+    a.pop("alcance_pagina", None)
+
+
+def revisable(a: dict) -> bool:
+    return (
+        a.get("completada") is True and a.get("tipo") not in DE_PERSONA
+        and (a["estado"] == BLOQUEADA or (a["estado"] == HECHA
+             and (a.get("evidencia", {}).get("revision_paginas") != 2
+                  or a.get("alcance_pagina") == "pagina_visible_sin_indice")
+             and not a.get("agrupador")))
+    )
+
+
+def revisar_pendientes(e: dict) -> int:
+    """Reintento explícito: no reinicia la tarea ni habilita pendientes académicos."""
+    if e["nivel"] != "repaso":
+        return 0
+    total = 0
+    for a in e["actividades"].values():
+        if revisable(a):
+            reiniciar_lectura(a, "Revisar cobertura y fallos registrados")
+            total += 1
+    e.update(replanificado=False, accion=None, propuesta=None, revision_paginas=2)
+    e.pop("confirmacion_pendiente", None)
+    return total
+
+
 def nuevo_estado(objetivo: str, o: Observacion, nivel: str, motivo: str) -> dict:
     return {
         "esquema_evidencia": ESQUEMA_EVIDENCIA,
         "version_inicio": VERSION,
+        "revision_paginas": 2,
         "metas": objetivos(objetivo),
         "nivel": nivel,
         "motivo": motivo,
@@ -265,6 +304,8 @@ class Motor:
         if url in actividades:
             return url
         padres = [u for u in actividades if url.startswith(u.rstrip("/") + "/")]
+        if paginas.numero(url) is not None and paginas.base(url) in actividades:
+            return paginas.base(url)
         return max(padres, key=len, default=url)
 
     def capturar(self, url: str) -> None:
@@ -317,7 +358,7 @@ class Motor:
                 and x.resultado
                 for x in o.ejercicios
             )
-        if hecho and tipo == "navegar" and not (o.url + "/").startswith(accion["href"] + "/"):
+        if hecho and tipo == "navegar" and not paginas.coincide(o.url, accion["href"]):
             hecho, motivo = False, "La pagina no cambio a esa direccion"
         if hecho and tipo == "expandir" and "marco" not in accion:
             iguales = [x for x in o.elementos if x.nombre == accion["nombre"]]
@@ -373,6 +414,8 @@ class Motor:
                         {
                             "control": accion["control"],
                             "tipo": clave,
+                            "semantico": accion.get("semantico"),
+                            "estado_progreso": accion.get("estado_progreso"),
                             "antes": accion["antes"],
                             "despues": despues,
                             "cambio_texto": cambio_texto,
@@ -387,7 +430,13 @@ class Motor:
                         }
                     )
                     # Un componente obligatorio sin verificar no se convierte en lectura completa.
-                    a.update(estado=BLOQUEADA, nota=f"Componente no verificado: {motivo}"[:200])
+                    causa = f"Componente no verificado: {motivo}"[:200]
+                    reintentable = bool(re.search(
+                        r"elemento (cambio|ya no|cambio o ya no)|marco|recargo",
+                        normalizar(motivo),
+                    ))
+                    a.update(estado=BLOQUEADA, nota=causa, causa=causa,
+                             reintentable=reintentable)
         if tipo == "responder":
             hecho, motivo = self._corregir(accion, hecho, motivo, o)
         self.e["fallos"] = 0 if hecho else self.e["fallos"] + 1
@@ -436,6 +485,14 @@ class Motor:
 
     # --- percibir ---
 
+    @staticmethod
+    def _direccion(x: Elemento) -> str:
+        if not x.href:
+            return ""
+        if paginas.numero(x.href) is not None:
+            return paginas.canonica(x.href) if x.tema else paginas.base(x.href)
+        return x.href
+
     def descubrir(self, o: Observacion) -> None:
         origen = urlsplit(o.url)[:2]
         enlaces = [
@@ -449,51 +506,101 @@ class Motor:
         # Las evidencias historicas sirven de registro, no de prueba de que el indice y
         # los componentes de la version actual del curso sean identicos.
         # Se evita repetir dentro de la misma tarea, no se ocultan temas de una nueva.
+        raices_visibles = {self._direccion(x) for x in enlaces if not x.tema}
         for x in enlaces:
             if x.tipo == "documento":
                 self.e["documentos"].setdefault(x.href, {"nombre": x.nombre, "estado": PENDIENTE})
                 continue
+            url = self._direccion(x)
             nombre = normalizar(x.nombre)
             indice = x.navegacion and not re.search(NAVEGACION, nombre)
             sigue = re.match(r"(siguiente|next)\b", nombre)
-            if repaso:  # solo el indice del curso, que es lo que lleva marca
-                indice, sigue = x.completada is not None, None
-            if (indice or sigue) and x.href in self.e["actividades"] and x.completada is not None:
-                self.e["actividades"][x.href]["completada"] = x.completada
-            if (indice or sigue) and x.href not in self.e["actividades"]:
+            if repaso:
+                indice, sigue = x.completada is not None or x.tema, None
+                # Un tema sin ruta propia no puede sobrescribir la lección principal.
+                if (x.tema and paginas.numero(url) is None
+                        and (url == paginas.base(o.url) or url in raices_visibles)):
+                    continue
+            if (indice or sigue) and url in self.e["actividades"] and x.completada is not None:
+                a = self.e["actividades"][url]
+                a["completada"] = x.completada
+                if (x.completada and a.get("tema") and a["estado"] == PERSONA
+                        and a.get("nota", "").startswith("Tema pendiente")):
+                    a.update(estado=PENDIENTE, nota="", intentos=0)
+            if (indice or sigue) and url not in self.e["actividades"]:
                 limpio = re.sub(r"(?i)^(siguiente|next)\s*:?\s*", "", x.nombre)
-                self.e["actividades"][x.href] = {
-                    "nombre": limpio or x.href, "grupo": x.grupo, "estado": PENDIENTE,
+                self.e["actividades"][url] = {
+                    "nombre": limpio or url, "grupo": x.grupo, "estado": PENDIENTE,
                     "intentos": 0, "nota": "", "completada": x.completada,
                     "tipo": clasificar(limpio).tipo,
-                }  # fmt: skip
-                a = self.e["actividades"][x.href]
+                }
+                a = self.e["actividades"][url]
                 if repaso and a["tipo"] in DE_PERSONA:
                     a.update(estado=PERSONA, nota=MOTIVO_PERSONA[a["tipo"]])
                 elif repaso and x.tema and x.completada is not True:
-                    # abrirlo lo daria por visto: se recorre al estudiarlo
                     a.update(estado=PERSONA, nota="Tema pendiente: abrelo al estudiarlo")
                 nuevas += 1
-            elif indice and x.grupo:
-                self.e["actividades"][x.href]["grupo"] = x.grupo
-            if indice and repaso and x.href in self.e["actividades"]:
-                a = self.e["actividades"][x.href]
+            elif indice and x.grupo and url in self.e["actividades"]:
+                self.e["actividades"][url]["grupo"] = x.grupo
+            if indice and repaso and url in self.e["actividades"]:
+                a = self.e["actividades"][url]
                 if x.capitulo_pos is not None:
                     a["capitulo_pos"] = x.capitulo_pos
                 if x.leccion_pos is not None:
                     a["leccion_pos"] = x.leccion_pos
-            if indice and repaso and x.tema and x.href in self.e["actividades"]:
-                self.e["actividades"][x.href]["tema"] = True
-                temas.append(x.href)
-        if temas:  # tambien recoge los ya conocidos: no invierte los recien descubiertos
+                if x.tema:
+                    a["tema"] = True
+                    if (n := paginas.numero(url)) is not None:
+                        a["pagina_pos"] = n
+                    temas.append(url)
+        if temas:
             padres: dict[str | None, list[str]] = {}
             for tema in temas:
-                padre = self.clave_leccion(tema) or self.e["actividades"][tema].get("padre")
-                padres.setdefault(padre or self.clave_leccion(o.url), []).append(tema)
+                raiz = paginas.base(tema)
+                if paginas.numero(tema) is not None and raiz in self.e["actividades"]:
+                    padre = raiz
+                    a = self.e["actividades"][raiz]
+                    if not a.get("agrupador") and a["tipo"] not in DE_PERSONA:
+                        if evidencia := a.pop("evidencia", None):
+                            a["evidencia_anterior"] = evidencia
+                        a.update(agrupador=True, estado=PENDIENTE,
+                                 nota="Subpaginas detectadas: falta verificar su cobertura")
+                else:
+                    padre = self.clave_leccion(tema) or self.e["actividades"][tema].get("padre")
+                padre = padre or self.clave_leccion(o.url)
+                if padre and self.e["actividades"].get(padre, {}).get("tipo") in DE_PERSONA:
+                    self.e["actividades"][tema].update(
+                        estado=PERSONA, nota="Subpagina de una evaluacion personal"
+                    )
+                padres.setdefault(padre, []).append(tema)
             for padre, hijos in padres.items():
                 self._ordenar_temas(list(dict.fromkeys(hijos)), padre)
+        # Un control de tema sin ruta no se inventa ni se cuenta como recorrido.
+        raiz = paginas.base(o.url)
+        if repaso and raiz in self.e["actividades"]:
+            indefinidos = list(dict.fromkeys(
+                x.nombre for x in o.elementos if x.tema and x.nombre and (
+                    not x.href or self._direccion(x) == raiz
+                )
+            ))
+            a = self.e["actividades"][raiz]
+            conocidos = [
+                self.e["actividades"][u]["nombre"] for u in temas
+                if self.e["actividades"][u].get("padre") == raiz
+            ]
+            anteriores = a.get("temas_sin_direccion", [])
+            # Un menú cerrado no borra los temas previamente observados sin enlace.
+            # Solo se resuelve el nombre si se encuentra una ruta inequívoca.
+            faltantes = list(dict.fromkeys([
+                *[n for n in anteriores if conocidos.count(n) != 1], *indefinidos,
+            ]))
+            if faltantes:
+                a["temas_sin_direccion"] = faltantes[:100]
+            else:
+                a.pop("temas_sin_direccion", None)
         if repaso:
             self._ordenar_indice()
+            self._actualizar_agrupadores()
         if nuevas:
             self.guardar(
                 "estructura", o.url,
@@ -551,6 +658,8 @@ class Motor:
         ]
         if leccion is not None:
             temas = temas + previos
+        if temas and all("pagina_pos" in actividades[u] for u in temas):
+            temas.sort(key=lambda u: actividades[u]["pagina_pos"])
         orden = [u for u in actividades if u not in temas]
         sitio = orden.index(leccion) + 1 if leccion in orden else len(orden)
         for u in temas:
@@ -560,25 +669,65 @@ class Motor:
         orden[sitio:sitio] = temas
         self.e["actividades"] = {u: actividades[u] for u in orden}
 
+    def _actualizar_agrupadores(self) -> None:
+        actividades = self.e["actividades"]
+        for url, a in actividades.items():
+            if not a.get("agrupador") or a["tipo"] in DE_PERSONA:
+                continue
+            hijos = [actividades[h] for h in descendientes(actividades, url)]
+            verificados = [h for h in hijos if h["estado"] == HECHA and evidencia_valida(h)]
+            nota = f"Subpaginas verificadas: {len(verificados)}/{len(hijos)} detectadas"
+            if hijos and len(verificados) == len(hijos) and not a.get("temas_sin_direccion"):
+                huella = hashlib.sha256("|".join(
+                    h["evidencia"]["huella"] for h in verificados
+                ).encode()).hexdigest()[:24]
+                a.pop("alcance_pagina", None)
+                a.update(estado=HECHA, nota=nota, evidencia={
+                    "esquema": ESQUEMA_EVIDENCIA, "inspeccionada": True, "huella": huella,
+                    "alcance": "subpaginas_detectadas", "url": url,
+                })
+            else:
+                a.update(estado=PENDIENTE, nota=nota)
+                a.pop("evidencia", None)
+
     def percibir(self, o: Observacion, marcos: list[TextoMarco]) -> dict | None:
         """Lee la actividad abierta. Devuelve una accion si hay un ejercicio que resolver."""
         url = self.clave(o.url)
         a = self.e["actividades"].get(url)
-        if not a or a["estado"] != PENDIENTE:
+        if not a or a["estado"] != PENDIENTE or a.get("agrupador"):
             return None
+        if self.e["nivel"] == "repaso" and (
+            a.get("tipo") in DE_PERSONA
+            or self.e["actividades"].get(a.get("padre"), {}).get("tipo") in DE_PERSONA
+        ):
+            a.update(estado=PERSONA, nota="Evaluacion personal")
+            return None
+        # La página visible no concede permiso para recorrer contenido no completado.
+        # Una raíz con páginas no identificadas no demuestra cobertura completa.
+        if self.e["nivel"] == "repaso" and paginas.numero(o.url) and url != o.url:
+            if a.get("temas_sin_direccion"):
+                a.update(estado=BLOQUEADA, nota="Subtemas visibles sin direccion individual")
+                return None
         cabecera = normalizar(f"{o.titulo} {' '.join(o.encabezados[:1])}")
         if (
             politicas.permite(o.url, "responder")
+            and a.get("tipo") not in DE_PERSONA
+            and not re.search(EVALUACION, cabecera)
             and o.ejercicios
             and all(x.practica for x in o.ejercicios)
         ):
             return self._practicar(a, o)
         if o.ejercicios or o.evaluacion or re.search(EVALUACION, cabecera):
-            a.update(estado=PERSONA, nota="Es una evaluacion: la respondes tu")
+
+            clase = componente(cabecera)
+            a.update(estado=PERSONA, nota=f"{clase.capitalize()}: la respondes tu")
             self.anotar(f"Evaluacion detectada, no la toco: {a['nombre']}", o.url)
             return None
         if otra := self._muestra_otra(url, a, o):
             return self._ilegible(url, a, o, f"La pagina todavia muestra «{otra}»")
+        origenes = politicas.regla(o.url).get("marcos", [])
+        if origenes:
+            marcos = [m for m in marcos if m.origen in origenes]
         texto, fuente = origen_del_texto(o, marcos)
         esenciales = [x for x in o.accesos if x.esencial]
         if faltan := [x.origen for x in esenciales if x.estado == "sin_permiso"]:
@@ -595,7 +744,15 @@ class Motor:
         if esenciales and not marcos:
             return self._ilegible(url, a, o, "El reproductor respondio sin texto ni controles")
         # un sitio con reproductor declarado: si aun no aparece, se espera antes de leer la portada
-        if politicas.regla(o.url).get("marcos") and not marcos and len(texto) < PORTADA:
+        titulo_tema = normalizar(a["nombre"])
+        rotulo_actual = any(normalizar(h) == titulo_tema for h in o.encabezados)
+        rotulo_actual |= normalizar(o.titulo.split(" - ")[0]) == titulo_tema
+        if a.get("pagina_pos") is not None and (
+            a["pagina_pos"] != paginas.numero(o.url) or not rotulo_actual
+        ):
+            return self._ilegible(url, a, o, "La subpagina aun no muestra su encabezado")
+        tema_visible = a.get("pagina_pos") is not None and hay_leccion(texto, o.encabezados)
+        if (origenes and not marcos and len(texto) < PORTADA and not tema_visible):
             return self._ilegible(url, a, o, "El reproductor de la leccion no llego a cargar")
         if any(m.controles for m in marcos):
             accion = self._recorrer_reproductor(url, a, o, marcos, len(texto))
@@ -620,15 +777,25 @@ class Motor:
                 nota = nota or "Texto no guardado: falta autorizacion"
             if politicas.permite(o.url, "capturar"):
                 self.capturar(url)
+            if a.get("temas_sin_direccion"):
+                a.update(estado=BLOQUEADA, nota="Material visible; faltan rutas de subtemas")
+                return None
             a.update(estado=HECHA, nota=nota)
+            if paginas.numero(o.url) is not None and not a.get("tema"):
+                a["alcance_pagina"] = "pagina_visible_sin_indice"
+                a["nota"] = (a["nota"] + "; " if a["nota"] else "") + (
+                    "Pagina visible; subpaginas no confirmadas"
+                )
             a["evidencia"] = {
                 "esquema": ESQUEMA_EVIDENCIA,
                 "inspeccionada": True,
                 "url": o.url,
+                "revision_paginas": 2,
                 "fuente": fuente,
                 "caracteres": len(texto),
                 "huella": hashlib.sha256(texto.encode()).hexdigest()[:24],
                 "controles_confirmados": len(a.get("visto", {}).get("confirmados", [])),
+                "rutas_detectadas_leidas": len(a.get("visto", {}).get("rutas_leidas", {})),
             }
             partes = a.get("componentes", [])
             if visto := a.get("visto"):
@@ -652,7 +819,9 @@ class Motor:
         if len(partes) < 3 or not politicas.regla(o.url).get("marcos"):
             return None
         visible = normalizar(partes[-1]).strip()
-        if visible == normalizar(a["nombre"]).strip():
+        padre = self.e["actividades"].get(a.get("padre"), {})
+        nombres = {normalizar(a["nombre"]).strip(), normalizar(padre.get("nombre", "")).strip()}
+        if visible in nombres:
             return None
         return next(
             (b["nombre"] for u, b in self.e["actividades"].items()
@@ -681,21 +850,28 @@ class Motor:
     def _ilegible(self, url: str, a: dict, o: Observacion, causa: str) -> dict | None:
         """Reintentos limitados; despues queda en cola con la causa exacta."""
         a["esperas"] = a.get("esperas", 0) + 1
-        limite = MAX_ESPERAS
+        larga = self.e["nivel"] == "repaso" and (
+            any(t in causa.lower() for t in ("reproductor", "marco", "subpagina"))
+        )
+        limite = MAX_ESPERAS_AULA if larga else MAX_ESPERAS
         iguales = sum(
             b is not a and b.get("causa") == causa for b in self.e["actividades"].values()
         )
         previo = self.s.scalars(
             select(Memoria.contenido).where(Memoria.tipo == "fallo", Memoria.actividad == url)
         ).all()
-        if iguales >= 2 or any(VERSION in x and causa in x for x in map(str, previo)):
+        if not larga and (
+            iguales >= 2 or any(VERSION in x and causa in x for x in map(str, previo))
+        ):
             limite = 2
             if a["esperas"] == 1:
                 origen = "memoria" if previo else "regla"
                 self.e["evitadas"] = self.e.get("evitadas", 0) + 1
                 self.decidio(origen, f"Ya fallo antes ({causa}): en «{a['nombre']}» releo una vez")
         seguir = a["esperas"] < limite
-        if seguir and a["esperas"] > 1 and self.ia:
+        if larga and a["esperas"] == 1:
+            self.decidio("regla", f"Espero la carga de «{a['nombre']}» hasta {limite} lecturas")
+        if seguir and a["esperas"] > 1 and self.ia and not larga:
             antes = recuerdos.buscar(self.s, causa, plataforma=self.plataforma)
             self.decidio("memoria", f"Consulte {len(antes)} recuerdos sobre: {causa}"[:200])
             pregunta = f"Diagnostico. En «{a['nombre']}» pasa esto: {causa}. Que estrategia?"
@@ -757,7 +933,23 @@ class Motor:
         e = self.e
         atascadas = [a for a in e["actividades"].values()
                      if a["estado"] == BLOQUEADA and a.get("reintentable")]  # fmt: skip
-        if not atascadas or e.get("replanificado") or not self.ia:
+        if not atascadas or e.get("replanificado"):
+            return False
+        # En una lectura completa, una segunda ronda de fallos técnicos comprobados
+        # no depende de que el modelo decida abandonar. Nunca reintenta evaluaciones
+        # ni lecciones sin marca oficial de completada.
+        tecnicas = [a for a in atascadas if a.get("completada") is True
+                    and a.get("tipo") not in DE_PERSONA
+                    and any(t in a.get("causa", "").lower() for t in (
+                        "marco", "reproductor", "portada", "subpagina", "componente no verificado",
+                    ))]
+        if e["nivel"] == "repaso" and tecnicas:
+            e["replanificado"] = True
+            for a in tecnicas:
+                reiniciar_lectura(a, "Segunda inspeccion tecnica; controles actualizados")
+            self.decidio("regla", f"Segunda ronda acotada para {len(tecnicas)} fallos tecnicos")
+            return True
+        if not self.ia:
             return False
         causas_de = [a.get("causa") for a in atascadas]
         comunes = [a for a in atascadas if causas_de.count(a.get("causa")) > 1]
@@ -776,9 +968,11 @@ class Motor:
         opciones = ["Reintentar una vez esas lecciones", "Dejarlas pendientes y terminar"]
         if self.preguntar_al_modelo(pregunta, opciones, "Replanificacion") != 0:
             return False
-        for a in atascadas:
-            a.update(estado=PENDIENTE, intentos=0, esperas=0, reintentable=False, nota="")
-        return True
+        recuperadas = [a for a in atascadas if e["nivel"] != "repaso"
+                        or a.get("completada") is True]
+        for a in recuperadas:
+            reiniciar_lectura(a, "")
+        return bool(recuperadas)
 
     def _recorrer_reproductor(self, url, a, o, marcos, largo) -> dict | None:
         """Abre una a una las secciones y bloques del reproductor. None: ya no queda nada."""
@@ -809,6 +1003,14 @@ class Motor:
         visto.setdefault("temas", 0)
         # primero lo de la vista actual (secciones y «continuar»); despues, los subtemas
         for subtemas in (False, True):
+            if subtemas:
+                # Llegamos aquí solo tras agotar desplegables y bloques de la vista
+                # actual. Una ruta legible no necesita volver a abrirse por el índice.
+                rutas = visto.setdefault("rutas_leidas", {})
+                for m in marcos:
+                    if (m.ruta_interna and len(m.texto) >= PORTADA and not m.evaluacion
+                            and not re.search(TEXTO_PORTADA, normalizar(m.texto))):
+                        rutas[f"{m.origen}|{m.ruta_interna}"] = firma_texto(m)
             for m in marcos:
                 for x in m.controles:
                     nombre = normalizar(x.nombre).strip()
@@ -819,7 +1021,8 @@ class Motor:
                     )
                     if (
                         not control_curso(x) or x.deshabilitado or marca in visto["hechos"]
-                        or (x.ancla and (x.actual or x.ancla == m.ruta_interna))
+                        or (x.ancla and (x.actual or x.ancla == m.ruta_interna
+                            or f"{m.origen}|{x.ancla}" in visto.get("rutas_leidas", {})))
                     ):
                         continue
                     ajeno = re.search(f"{AJENOS}|{MENU}|{DE_VIDEO}", nombre)
@@ -843,12 +1046,24 @@ class Motor:
                         continue
                     if sum(visto[c] for c in ("bloques", "desplegados", "temas")) >= MAX_BLOQUES:
                         a.update(
-                            estado=BLOQUEADA, nota="Reproductor demasiado largo: queda a medias"
+                            estado=BLOQUEADA,
+                            nota="Tope de seguridad del reproductor: queda a medias",
                         )
+                        return None
+                    h = huella_marcos([m])
+                    # La identidad del iframe puede cambiar al remontar el mismo contenido.
+                    progreso = huella_marcos([m.model_copy(update={"marco": None})])
+                    semantico = f"{m.ruta_interna or ''}|{tipo}|{x.ancla or nombre}"
+                    if any(
+                        (c.get("estado_progreso") == progreso or c.get("antes") == h)
+                        and c.get("semantico") == semantico
+                        for c in visto.get("confirmados", [])
+                    ):
+                        causa = "El reproductor volvio a un estado ya recorrido"
+                        a.update(estado=BLOQUEADA, nota=causa, causa=causa, reintentable=False)
                         return None
                     # La propuesta no cuenta como clic ni como inspeccion. Solo verificar()
                     # registra una confirmacion una vez que cambio el marco correcto.
-                    h = huella_marcos([m])
                     accion = self._accion(tipo, x, f"{verbo} «{x.nombre}» en {a['nombre']}", url)
                     extra = {
                         "marco": m.marco,
@@ -859,6 +1074,8 @@ class Motor:
                         "texto_antes": firma_texto(m),
                         "verificador": VERIFICADOR_MARCO,
                         "control": marca,
+                        "semantico": semantico,
+                        "estado_progreso": progreso,
                         "contador": clave,
                         "persistente": tipo == "expandir" or bool(x.ancla),
                     }
@@ -972,6 +1189,10 @@ class Motor:
         return bool(re.search(r"\b(solo|unicamente|capitulo|modulo)\b", objetivo))
 
     def _permitida(self, url: str, a: dict) -> bool:
+        if self.e["nivel"] == "repaso":
+            padre = self.e["actividades"].get(a.get("padre"), {})
+            if a.get("tipo") in DE_PERSONA or padre.get("tipo") in DE_PERSONA:
+                return False
         if self.e["nivel"] != "repaso":
             return True
         return a["completada"] is True or url in self.e["autorizadas"]
@@ -979,11 +1200,11 @@ class Motor:
     def _siguiente_actividad(self, o: Observacion) -> dict | None:
         e = self.e
         actual = self.clave(o.url)
-        enlaces = {x.href: x for x in o.elementos if x.href and x.tipo == "enlace"}
+        enlaces = {self._direccion(x): x for x in o.elementos if x.href and x.tipo == "enlace"}
         candidatas: list[tuple[str, dict, Elemento]] = []
         # Estrictamente en orden: no se pasa a la siguiente hasta resolver esta
         for url, a in e["actividades"].items():
-            if a["estado"] != PENDIENTE or not self._permitida(url, a):
+            if a["estado"] != PENDIENTE or a.get("agrupador") or not self._permitida(url, a):
                 continue
             if url == actual:  # abierta pero sin resolver todavia
                 a["intentos"] += 1
@@ -1001,6 +1222,14 @@ class Motor:
                 break
             if url not in enlaces and (accion := self._desplegar(o)):
                 return accion
+            padre = a.get("padre")
+            if (url not in enlaces and padre in enlaces and padre != paginas.base(o.url)
+                    and self.e["actividades"][padre].get("completada") is True
+                    and not a.get("reapertura_padre")):
+                a["reapertura_padre"] = True
+                return self._accion(
+                    "navegar", enlaces[padre], "Reabrir indice de subpaginas", padre
+                ) | {"href": padre}
             sin_indice = not any(x.navegacion and x.href for x in o.elementos)
             if url not in enlaces and sin_indice and a["intentos"] < MAX_INTENTOS - 1:
                 a["intentos"] += 1
@@ -1028,7 +1257,7 @@ class Motor:
         url, a, enlace = candidata
         a["intentos"] += 1
         self.decidio(quien, f"Siguiente leccion: {a['nombre']}. {motivo}".rstrip(". "))
-        return self._accion("navegar", enlace, f"Abrir «{a['nombre']}»", url)
+        return self._accion("navegar", enlace, f"Abrir «{a['nombre']}»", url) | {"href": url}
 
     def _turno(self, o: Observacion, candidatas: list) -> dict | None:
         """El modelo elige una herramienta. Si no hay nada que elegir o falla, decide la regla."""
@@ -1036,7 +1265,7 @@ class Motor:
         fallo = e["fallos"] > 0
         cerrados = self._cerrados(o)[:3]
         acotado = self._acotado()
-        if not self.ia or (len(candidatas) < 2 and not fallo and not acotado):
+        if not self.ia or (len(candidatas) < 2 and not acotado):
             return self._abrir(candidatas[0], "regla", "")
         herramientas = ["abrir", "buscar_memoria"]
         herramientas += ["desplegar"] if cerrados else []
@@ -1173,6 +1402,8 @@ class Motor:
             )
         pendientes = (
             estados & {PENDIENTE, BLOQUEADA, PERSONA, PERMISO}
+            or any(a.get("alcance_pagina") == "pagina_visible_sin_indice"
+                   and not a.get("agrupador") for a in e["actividades"].values())
             or sin_abrir
             or e.get("indice_incompleto")
         )
@@ -1244,6 +1475,7 @@ class Motor:
             return self._desplegar(o) if e["nivel"] == "desplegar" else None
         if accion := self.percibir(o, marcos):
             return accion
+        self._actualizar_agrupadores()
         if accion := self._siguiente_actividad(o):
             return accion
         # Puede haber capitulos aun cerrados con lecciones sin descubrir, tambien en repaso.
@@ -1275,6 +1507,30 @@ def jerarquia(e: dict) -> dict[str, str]:
     return numeros
 
 
+def cobertura(e: dict) -> dict:
+    actividades = list(e["actividades"].values())
+    temas = [a for a in actividades if a.get("tema")]
+    sin_indice = [a for a in actividades if (
+        a.get("alcance_pagina") == "pagina_visible_sin_indice" and not a.get("agrupador")
+    ) or a.get("temas_sin_direccion")]
+    return {
+        "lecciones_detectadas": len(actividades) - len(temas),
+        "lecciones_verificadas": sum(
+            not a.get("tema") and a["estado"] == HECHA and evidencia_valida(a)
+            and not a.get("temas_sin_direccion")
+            and a.get("alcance_pagina") != "pagina_visible_sin_indice"
+            for a in actividades
+        ),
+        "subpaginas_detectadas": len(temas),
+        "subpaginas_inspeccionadas": sum(evidencia_valida(a) for a in temas),
+        "sin_indice_confirmado": len(sin_indice),
+        "temas_sin_direccion": sum(len(a.get("temas_sin_direccion", [])) for a in actividades),
+        "cuestionarios_personales": sum(a.get("tipo") == "cuestionario" for a in actividades),
+        "examenes_personales": sum(a.get("tipo") == "evaluacion_final" for a in actividades),
+        "revisables": sum(revisable(a) for a in actividades) if e.get("nivel") == "repaso" else 0,
+    }
+
+
 def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
     """El plan vigente, tal como se deduce del estado."""
     pasos = [{"texto": "Identificar el curso y abrir su indice",
@@ -1286,6 +1542,13 @@ def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
         if e["nivel"] not in ("navegar", "repaso") and estado == PENDIENTE:
             estado = PERSONA
         nota = a["nota"]
+        if a.get("alcance_pagina") == "pagina_visible_sin_indice" and not a.get("agrupador"):
+            estado = PENDIENTE if estado == HECHA else estado
+        if a.get("temas_sin_direccion"):
+            extra = "Subtemas sin enlace verificable: " + ", ".join(a["temas_sin_direccion"])
+            nota = (nota + "; " + extra).strip("; ")
+            if estado == HECHA:
+                estado = PENDIENTE
         if e.get("esquema_evidencia") != ESQUEMA_EVIDENCIA and estado == HECHA:
             estado = PENDIENTE
             nota = f"Marca historica sin evidencia; no verificada. {nota}".strip()
@@ -1315,6 +1578,7 @@ def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
         estado_tarea == "terminada"
         and not abiertas
         and not e.get("indice_incompleto")
+        and not cobertura(e)["sin_indice_confirmado"]
         and e.get("esquema_evidencia") == ESQUEMA_EVIDENCIA
     )
     final = "Informe final" if finalizado else "Informe provisional"
@@ -1339,6 +1603,14 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
         f"Estado: {estado.replace('_', ' ')}. Acciones propuestas: {e['pasos']}.",
         "Alcance: estructura y controles observados; no equivale a aprendizaje del usuario.",
     ]
+    c = cobertura(e)
+    lineas.append(
+        f"Cobertura del indice: {c['lecciones_detectadas']} lecciones; "
+        f"{c['subpaginas_inspeccionadas']}/{c['subpaginas_detectadas']} subpaginas inspeccionadas; "
+        f"{c['sin_indice_confirmado']} lecciones con indice incompleto. "
+        f"{c['cuestionarios_personales']} cuestionarios y "
+        f"{c['examenes_personales']} examenes personales."
+    )
     if historico:
         lineas.append("Ejecucion historica: las marcas anteriores no prueban una inspeccion.")
     if e["bloqueo"]:

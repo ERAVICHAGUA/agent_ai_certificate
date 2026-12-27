@@ -191,20 +191,21 @@ def test_pausa_no_es_sobrescrita_por_planificacion_lenta(api, monkeypatch):  # n
     assert nueva["estado"] == "pausada" and nueva["accion"] is None
 
 
-def test_salta_actividad_bloqueada_y_sigue_con_otra(base, monkeypatch):  # noqa: F811
-    from types import SimpleNamespace
-
+def test_no_salta_lectura_por_modelo_antes_de_agotar_intentos(base, monkeypatch):  # noqa: F811
     o = indice("otra", leccion(9, "Tres", "tres", True))
     m = motor_de(base, o, object(), nivel="repaso")
     m.descubrir(o)
     m.e["fallos"] = 1
     m.e["actividades"][UNO]["intentos"] = 1
-    elecciones = iter(["saltar", "abrir"])
-    monkeypatch.setattr(
-        autonomia.razonamiento,
-        "decidir",
-        lambda *args: SimpleNamespace(herramienta=next(elecciones), indice=0, motivo="prueba"),
-    )
+
+    def no_llamar(*args):
+        raise AssertionError("No usar el modelo para saltar una lectura en orden")
+
+    monkeypatch.setattr(autonomia.razonamiento, "decidir", no_llamar)
+    accion = m._siguiente_actividad(o)
+    assert m.e["actividades"][UNO]["estado"] == "pendiente"
+    assert accion["href"] == UNO
+    m.e["actividades"][UNO]["intentos"] = autonomia.MAX_INTENTOS
     accion = m._siguiente_actividad(o)
     assert m.e["actividades"][UNO]["estado"] == "bloqueada"
     assert accion["href"] == PORTAL + "tres"

@@ -2,7 +2,22 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.6 (fluidez y medición)
+## Versión actual: 0.9.7 (subpáginas y revisión de pendientes)
+
+El agente conserva el identificador de página del aula, diferencia subtemas de
+lecciones, evita reabrir rutas internas ya inspeccionadas y registra los temas
+sin enlace. Mantiene un máximo de seguridad de acciones: avanza mientras haya
+cambios verificables, no simula participación académica.
+
+Si una tarea quedó «terminada parcialmente», actualiza backend y extensión y
+pulsa «Revisar pendientes». Este botón reutiliza la tarea y el historial, con una
+revisión de lecturas bloqueadas y evidencia antigua de páginas oficialmente
+completadas. Las evaluaciones, actividades personales y contenido sin autorización
+no se habilitan. Comprueba «Cobertura jerárquica», no el progreso oficial.
+Si aparecen subtemas sin enlace, se requiere diagnosticar su estructura real;
+no se inventa la navegación.
+
+### 0.9.6: fluidez y medición
 
 La navegación del reproductor verifica cambios con esperas adaptativas, filtra
 controles ajenos al contenido y evita reconstruir el informe en cada acción.
