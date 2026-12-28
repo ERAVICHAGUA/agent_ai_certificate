@@ -83,6 +83,33 @@ function actuar(accion) {
     }
     if (e.closest('form') || e.disabled) return fin(false, 'Es parte de un formulario');
     if (PROHIBIDO.test(rotulo) && accion.tipo !== 'navegar') return fin(false, 'Ese control lo pulsas tú: ' + rotulo);
+    if (accion.padre_indice) {
+      // La ruta del padre identifica un menú, NO autoriza visitar esa ruta.
+      if (accion.tipo !== 'expandir' || e.tagName !== 'BUTTON'
+          || !e.matches('.syllabus__lesson--expander') || e.closest('a[href], form')
+          || e.getAttribute('aria-disabled') === 'true'
+          || e.getAttribute('aria-expanded') !== 'false') {
+        return fin(false, 'No es el botón de índice cerrado observado');
+      }
+      const contenedor = e.closest('.syllabus__lesson');
+      if (!contenedor?.closest('.learner__sidebar-inner-list')) return fin(false, 'Fuera del índice');
+      const titulos = [...contenedor.querySelectorAll('a.syllabus__lesson--title[href]')]
+        .filter(a => a.closest('.syllabus__lesson') === contenedor
+          && a.querySelector('.syllabus__lesson--title-text'));
+      if (titulos.length !== 1) return fin(false, 'Padre ambiguo en el índice');
+      const actual = new URL(titulos[0].href);
+      actual.search = ''; actual.hash = '';
+      if (actual.origin !== location.origin || actual.href !== accion.padre_indice
+          || /\b(quiz|exam|examen|knowledge check|assessment|evaluaci\w*|feedback)\b/i
+            .test(titulos[0].innerText)) {
+        return fin(false, 'El padre del índice cambió o es una evaluación');
+      }
+      const antes = location.href;
+      await trasCambio(() => e.click());
+      if (location.href !== antes) return fin(false, 'Desplegar cambió la página');
+      // El backend exige además una observación fresca de los hijos reales.
+      return { ...fin(true, ''), asentada: true };
+    }
     const enlace = e.closest('a[href]');
     const real = enlace && !/^(#|javascript:)/i.test(enlace.getAttribute('href'));
     if (accion.tipo === 'navegar') {

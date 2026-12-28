@@ -25,6 +25,7 @@ class Elemento(BaseModel):
     grupo: str = Field("", max_length=200)  # rotulo del desplegable que lo contiene
     tema: bool = False  # tema dentro de una leccion: solo se ve con ella abierta
     padre_href: str | None = Field(None, max_length=1000)
+    expansor_leccion: bool = False  # botón estructural, separado del enlace académico
     padre_observado: bool = False  # el observador intentó ubicarlo en el índice
     es_leccion: bool = False  # título explícito en el índice
     completada: bool | None = None  # marca de la propia plataforma; None si no la muestra

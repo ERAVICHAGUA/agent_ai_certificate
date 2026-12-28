@@ -13,10 +13,12 @@
 4. 0.9.10: corregir identificación de enlaces con estado expandido, marcas
    accesibles, atribución de subtemas sin ruta y recuperación del índice.
    Validar el caso acotado con el aula real antes de declarar la 1.0.
-5. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
+5. 0.9.11: recuperar menús plegados del índice sin abrir lecciones pendientes.
+   Verificar #9, capítulos 12 y 13, y distinguir los bloqueos de portada.
+6. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
    medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
-6. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
-7. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
+7. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
+8. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
 
 No se considera 1.0 liberada hasta que las verificaciones reales sean satisfactorias.
 

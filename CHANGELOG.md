@@ -1,5 +1,29 @@
 # Cambios
 
+## 0.9.11 - 2026-12-27 (menús de lección plegados)
+
+- El diagnóstico de #9 confirmó que los enlaces 13.1.1 y 13.2.1 desaparecen
+  cuando su padre está plegado. Ahora se asocia el botón estructural
+  `syllabus__lesson--expander` con la ruta de su propio título, no con el rótulo.
+- Se registran las subpáginas de un padre incompleto sin abrirlo. El actuador
+  comprueba el contenedor, padre y control; el motor verifica misma página y
+  aparición de hijos. Solo se navega a subpáginas oficialmente completadas,
+  con marca fresca. Se mantienen las protecciones de evaluaciones.
+- Un menú fallido no genera una nueva exploración de inventario en cada página;
+  la recuperación de enlaces concretos está acotada por padre y página.
+  Los índices sin confirmar cuentan como pendientes. La revisión conserva
+  la ejecución y la evidencia previa no afectada.
+- 7 pruebas nuevas y 9 regresiones anteriores aprobadas en Linux, incluidas
+  dos con Chromium headless y rutas interceptadas. En 0.9.10 fallaron cuatro
+  de las cinco pruebas iniciales nuevas. Suite amplia intermedia: 351
+  aprobadas y dos errores de arranque por falta de Chromium de escritorio;
+  se excluyeron las suites de demo y academia. Las dos últimas pruebas y el
+  presupuesto de inventario se verificaron después en las 16 dirigidas.
+- Sin cambios de esquema, dependencias, modelos ni políticas. Falta validar
+  Windows y el aula real; los bloqueos de portada 1.1.1 y 14.1.1 requieren
+  diagnóstico aparte. No se afirma que se haya completado LFS101.
+
+
 ## 0.9.10 - 2026-12-27 (recuperación del índice)
 
 - Regresiones derivadas del informe real de #7. Se conserva un enlace del índice

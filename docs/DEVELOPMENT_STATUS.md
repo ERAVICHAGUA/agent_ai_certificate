@@ -1,5 +1,31 @@
 # Estado del desarrollo (2026-12-27)
 
+## 0.9.11: recuperación de subtemas con menú plegado
+
+Evidencia aportada para #9: el índice monta `ul.syllabus__topics` solo al abrir
+cada lección. Con el padre incompleto, el enlace al hijo completado desaparece,
+aunque el título del padre apunte a page=1. No es evidencia de falta de RAM
+ni de permisos. El botón puede carecer de ID y aria-controls.
+
+Se resuelve por asociación estructural del botón con el enlace del padre:
+inventario al llegar a la raíz, recuperación dirigida cuando falta un enlace,
+validación de la apertura por sus hijos y revalidación de la marca individual.
+La apertura del menú no visita ni autoriza la lección. La identidad del
+padre distingue títulos repetidos. Los índices sin confirmar impiden declarar
+cobertura completa y quedan revisables. No se cambian las políticas.
+
+Prueba mínima derivada del DOM: tres menús plegados, dos Introduction homónimos,
+11 subpáginas (dos completadas y nueve no completadas). En Chromium se
+abrieron exactamente las dos subpáginas completadas, con marca fresca; el
+inventario no cambió la URL y no se visitaron las nueve pendientes. La base
+de prueba es temporal y no hubo acceso al portal. 16 pruebas dirigidas
+aprobadas (7 nuevas, 9 previas); la suite amplia intermedia obtuvo 351
+aprobadas y dos errores de disponibilidad del navegador de escritorio,
+excluyendo demo y academia. Se revalidaron las pruebas dirigidas tras el ajuste
+final de inventario. Falta verificar en Windows usando la ejecución #9 y
+comparar su cobertura por capítulo. Los dos bloqueos de portada son distintos.
+
+
 ## 0.9.10: diagnóstico del índice de los capítulos 13/14
 
 El informe real del usuario muestra 8/74 actividades verificadas (sin aumento),

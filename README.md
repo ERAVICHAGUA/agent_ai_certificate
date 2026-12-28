@@ -2,19 +2,20 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.10 (índice jerárquico y recuperación)
+## Versión actual: 0.9.11 (índice plegado de LFS101)
 
-Los enlaces reales del índice se conservan aunque tengan `aria-expanded`.
-Los controles sin ruta se registran junto a su lección padre o, si no se
-puede identificar, como no ubicados. El agente prioriza los controles del
-índice, recupera una vez enlaces reaparecidos y no usa marcas antiguas como
-permiso de navegación. El progreso oficial y las evaluaciones personales no
-se modifican.
+Reconoce los botones de menú de cada lección mediante su contenedor y la ruta
+del padre, incluso cuando varias lecciones se llaman Introduction. Puede
+inventariar subpáginas ocultas sin visitar la lección padre ni alterar su progreso.
+La navegación exige una marca de completada actual en el enlace exacto.
+El índice se confirma solo si se observan los hijos del padre correcto; los menús
+sin verificar quedan pendientes. El inventario fallido no se repite en cada página.
 
-Prueba focalizada de mantenimiento: `python -m pytest tests/test_indice_100.py -q`
-con las dependencias habituales. Incluye una prueba DOM en Chromium con rutas
-interceptadas, sin acceder a un portal real. Si falta Chromium, esa parte se omite.
-No es necesario iniciar una tarea nueva ni repetir el curso para comprobar el código.
+Prueba focalizada: `python -m pytest tests/test_indice_101.py tests/test_indice_100.py -q`.
+Incluye Chromium con solicitudes interceptadas y una reconstrucción mínima del
+DOM descrito en el diagnóstico del capítulo 13; no accede a cuentas reales.
+Para validar en Windows: actualizar backend y extensión, seleccionar #9 y
+revisar pendientes sin crear otra ejecución. No equivale a completar el curso.
 
 ### Evidencia y panel compacto (0.9.9)
 

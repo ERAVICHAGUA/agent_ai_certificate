@@ -55,7 +55,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.10"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.11"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -333,6 +333,10 @@ def revisar_pendientes(e: dict) -> int:
         if revisable(a):
             reiniciar_lectura(a, "Revisar cobertura y fallos registrados")
             total += 1
+        elif a.get("indice_leccion") == "pendiente":
+            # Reintentar el menú técnico sin abrir su lección.
+            total += 1
+    e.pop("intentos_indice", None)
     e.update(replanificado=False, accion=None, propuesta=None, revision_paginas=2)
     e.pop("confirmacion_pendiente", None)
     return total
@@ -466,7 +470,12 @@ class Motor:
             )
         if hecho and tipo == "navegar" and not paginas.coincide(o.url, accion["href"]):
             hecho, motivo = False, "La pagina no cambio a esa direccion"
-        if hecho and tipo == "expandir" and "marco" not in accion:
+        if hecho and accion.get("padre_indice"):
+            padre = accion["padre_indice"]
+            if (paginas.canonica(o.url) != paginas.canonica(accion["destino"])
+                    or not self._indice_visible(o, padre)):
+                hecho, motivo = False, "El indice del padre no mostro sus subtemas"
+        elif hecho and tipo == "expandir" and "marco" not in accion:
             iguales = [x for x in o.elementos if x.nombre == accion["nombre"]]
             if iguales and not any(x.expandido for x in iguales):
                 hecho, motivo = False, "La pagina sigue igual"
@@ -711,6 +720,12 @@ class Motor:
         # se inventan: se guardan como pendientes del padre realmente observado.
         if repaso:
             self._inventariar_sin_ruta(o, temas)
+            for x in self._expansores(o):
+                a = self.e["actividades"][x.padre_href]
+                if self._indice_visible(o, x.padre_href):
+                    a["indice_leccion"] = "confirmado"
+                else:
+                    a.setdefault("indice_leccion", "pendiente")
         if repaso:
             self._ordenar_indice()
             self._actualizar_agrupadores()
@@ -841,7 +856,8 @@ class Motor:
             hijos = [actividades[h] for h in descendientes(actividades, url)]
             verificados = [h for h in hijos if h["estado"] == HECHA and evidencia_valida(h)]
             nota = f"Subpaginas verificadas: {len(verificados)}/{len(hijos)} detectadas"
-            if hijos and len(verificados) == len(hijos) and not a.get("temas_sin_direccion"):
+            if (hijos and len(verificados) == len(hijos) and not a.get("temas_sin_direccion")
+                    and a.get("indice_leccion") != "pendiente"):
                 huella = hashlib.sha256("|".join(
                     h["evidencia"]["huella"] for h in verificados
                 ).encode()).hexdigest()[:24]
@@ -1308,6 +1324,48 @@ class Motor:
 
     # --- decidir ---
 
+    def _expansores(self, o: Observacion) -> list[Elemento]:
+        """Solo botones estructurales del índice, con padre conocido y no personal."""
+        actividades = self.e["actividades"]
+        return [
+            x for x in o.elementos
+            if x.expansor_leccion and x.tipo == "desplegable"
+            and x.padre_href in actividades and paginas.es_raiz_leccion(x.padre_href)
+            and urlsplit(x.padre_href)[:2] == urlsplit(o.url)[:2]
+            and not (x.href or x.formulario or x.deshabilitado)
+            and not actividades[x.padre_href].get("tema")
+            and actividades[x.padre_href].get("tipo") not in DE_PERSONA
+            and control_curso(x)
+        ]
+
+    def _indice_visible(self, o: Observacion, padre: str) -> bool:
+        botones = [x for x in self._expansores(o) if x.padre_href == padre]
+        return (len(botones) == 1 and botones[0].expandido is True
+                and not o.indice_truncado and any(
+                    x.tema and not x.es_leccion and x.padre_href == padre for x in o.elementos
+                ))
+
+    def _desplegar_padre(
+        self, o: Observacion, padre: str | None, inventario: bool = False,
+    ) -> dict | None:
+        if self.e["nivel"] != "repaso" or not padre:
+            return None
+        botones = [x for x in self._expansores(o) if x.padre_href == padre]
+        if len(botones) != 1 or botones[0].expandido is not False:
+            return None
+        # Una oportunidad por padre y página, aun si el DOM regenera el botón.
+        # Una revisión explícita reinicia solamente este presupuesto técnico.
+        intentos = self.e.setdefault("intentos_indice", {}).setdefault(padre, [])
+        contexto = paginas.canonica(o.url)
+        if contexto in intentos or (inventario and intentos):
+            return None
+        intentos.append(contexto)
+        x = botones[0]
+        nombre = self.e["actividades"][padre]["nombre"]
+        return self._accion("expandir", x, f"Desplegar indice de «{nombre}»", o.url) | {
+            "padre_indice": padre, "huella": padre,
+        }
+
     def _desplegar(self, o: Observacion) -> dict | None:
         cerrados = self._cerrados(o)
         if not cerrados:
@@ -1403,6 +1461,11 @@ class Motor:
         candidatas: list[tuple[str, dict, Elemento]] = []
         # Estrictamente en orden: no se pasa a la siguiente hasta resolver esta
         for url, a in e["actividades"].items():
+            # Inventariar las páginas ocultas antes de saltar el padre incompleto.
+            # Es solo abrir el menú: no es navegar a la lección ni autorizar su avance.
+            if (a.get("indice_leccion") == "pendiente" and a["estado"] != OMITIDA
+                    and (accion := self._desplegar_padre(o, url, inventario=True))):
+                return accion
             if a["estado"] != PENDIENTE or a.get("agrupador") or not self._permitida(url, a):
                 continue
             if url == actual:  # abierta pero sin resolver todavia
@@ -1428,9 +1491,11 @@ class Motor:
                     continue
                 candidatas.append((url, a, enlaces[url]))
                 break
+            padre = a.get("padre")
+            if url not in enlaces and (accion := self._desplegar_padre(o, padre)):
+                return accion
             if url not in enlaces and (accion := self._desplegar(o)):
                 return accion
-            padre = a.get("padre")
             if (url not in enlaces and padre in enlaces and padre != paginas.base(o.url)
                     and self.e["actividades"][padre].get("completada") is True
                     and marca_vigente(padre)
@@ -1453,6 +1518,7 @@ class Motor:
         return [
             x for x in o.elementos
             if x.expandido is False and not (x.href or x.formulario or x.deshabilitado)
+            and not x.expansor_leccion
             and re.search(f"{INDICE}|{MENU}|{CAPITULO}", normalizar(x.nombre))
             and not re.search(f"{AJENOS}|{DE_VIDEO}", normalizar(x.nombre))
             # el indice se vuelve a cerrar al cambiar de leccion: se permite reabrirlo
@@ -1652,6 +1718,7 @@ class Motor:
             conjunto = [u, *hijos]
             if all(
                 actividades[x]["estado"] == HECHA and evidencia_valida(actividades[x])
+                and actividades[x].get("indice_leccion") != "pendiente"
                 for x in conjunto
             ):
                 self.guardar(
@@ -1697,7 +1764,8 @@ class Motor:
         e["indice_incompleto"] = bool(
             self._cerrados(o, incluye_agotados=True) or e.get("indice_truncado")
             or e.get("temas_sin_padre") or any(
-                a.get("temas_sin_direccion") for a in e["actividades"].values()
+                a.get("temas_sin_direccion") or a.get("indice_leccion") == "pendiente"
+                for a in e["actividades"].values()
             )
         )
         if e["indice_incompleto"]:
@@ -1734,12 +1802,13 @@ def cobertura(e: dict) -> dict:
               if not a.get("tema") or raiz_en_indice(u, raices_conocidas)]
     sin_indice = [a for a in actividades if (
         a.get("alcance_pagina") == "pagina_visible_sin_indice" and not a.get("agrupador")
-    ) or a.get("temas_sin_direccion")]
+    ) or a.get("temas_sin_direccion") or a.get("indice_leccion") == "pendiente"]
     return {
         "lecciones_detectadas": len(raices),
         "lecciones_verificadas": sum(
             a["estado"] == HECHA and evidencia_valida(a)
             and not a.get("temas_sin_direccion")
+            and a.get("indice_leccion") != "pendiente"
             and a.get("alcance_pagina") != "pagina_visible_sin_indice"
             for a in raices
         ),
@@ -1762,7 +1831,8 @@ def cobertura(e: dict) -> dict:
         "indice_truncado": bool(e.get("indice_truncado")),
         "cuestionarios_personales": sum(a.get("tipo") == "cuestionario" for a in raices),
         "examenes_personales": sum(a.get("tipo") == "evaluacion_final" for a in raices),
-        "revisables": sum(revisable(a) for a in actividades) if e.get("nivel") == "repaso" else 0,
+        "revisables": sum(revisable(a) or a.get("indice_leccion") == "pendiente"
+                         for a in actividades) if e.get("nivel") == "repaso" else 0,
     }
 
 

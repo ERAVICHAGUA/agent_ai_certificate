@@ -95,6 +95,20 @@ function observar() {
     padresTemas.set(lista, padre);
     return padre;
   };
+  // Un expandidor de lección es un botón del índice, no el enlace de título
+  // (que puede apuntar a page=1 y modificar el progreso). Identidad por ruta.
+  const padreExpansor = (e) => {
+    if (e.tagName !== 'BUTTON' || !e.matches('.syllabus__lesson--expander')
+        || !['true', 'false'].includes(e.getAttribute('aria-expanded'))
+        || e.closest('form, a[href]')) return null;
+    const contenedor = e.closest('.syllabus__lesson');
+    if (!contenedor || !contenedor.closest('.learner__sidebar-inner-list')) return null;
+    const titulos = [...contenedor.querySelectorAll('a.syllabus__lesson--title[href]')]
+      .filter(a => a.closest('.syllabus__lesson') === contenedor
+        && a.querySelector('.syllabus__lesson--title-text'));
+    if (titulos.length !== 1 || new URL(titulos[0].href).origin !== new URL(location.href).origin) return null;
+    return urlPagina(titulos[0].href, false);
+  };
   const refs = [];
   const elementos = [];
   let evaluacion = false;
@@ -132,6 +146,7 @@ function observar() {
       else if (/incomplete|not complete|not started/i.test(indicador)) completada = false;
     }
     const titulo = e.querySelector('.syllabus__lesson--title-text, [class*=topic][class*=title-text]');
+    const expansor = padreExpansor(e);
     const dato = {
       ref: refs.length,
       identidad: identidad(e),
@@ -139,6 +154,7 @@ function observar() {
       completada,
       tema,
       ...(tema ? {padre_href: padreTema(e), padre_observado: true} : {}),
+      ...(expansor ? {expansor_leccion: true, padre_href: expansor} : {}),
       es_leccion: Boolean(tituloLeccion),
       nombre: titulo ? limpio(titulo.textContent).slice(0, 120) : nombre(e),
       href: enlace && /^https?:/i.test(e.href) && !/^(#|javascript:)/i.test(enlace)
