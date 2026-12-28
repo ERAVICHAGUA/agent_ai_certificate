@@ -11,7 +11,7 @@ from backend.models import tablas  # noqa: F401  (registra las tablas)
 
 
 def crear_app(url_bd: str | None = None) -> FastAPI:
-    app = FastAPI(title="CertiAgent AI", version="0.9.11")
+    app = FastAPI(title="CertiAgent AI", version="0.9.12")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.state.motor = crear_motor(url_bd or config.url_base_datos())
     Base.metadata.create_all(app.state.motor)

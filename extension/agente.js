@@ -69,8 +69,10 @@ function pintar() {
       + (c.indice_truncado ? ' · índice truncado' : '')
     : 'Sin detalle de cobertura';
   $('agentePendientes').textContent = c && c.bloqueos_tecnicos != null
-    ? c.bloqueos_tecnicos + ' bloqueos · ' + c.pendientes_no_completadas
-      + ' sin completar · ' + c.personales + ' personales/permisos'
+    ? c.bloqueos_tecnicos + ' bloqueos técnicos · ' + c.pendientes_no_completadas
+      + ' lecciones pendientes sin desglose · ' + (c.subpaginas_sin_completar ?? 0)
+      + ' subpáginas sin completar · ' + (c.permisos_tecnicos ?? 0) + ' permisos'
+      + (c.subpaginas_estado_desconocido ? ' · ' + c.subpaginas_estado_desconocido + ' sin dato' : '')
     : 'Sin datos';
   $('agentePracticas').textContent = c && c.practicas_resueltas != null
     ? String(c.practicas_resueltas) : 'Sin datos';

@@ -1,4 +1,27 @@
-# Estado del desarrollo (2026-12-27)
+# Estado del desarrollo (2026-12-28)
+
+## 0.9.12: una sola pasada, recuperación limitada
+
+El informe #11 de 0.9.11 aporta evidencia del salto al inicio:
+«Segunda inspeccion tecnica; controles actualizados» y «Bucle cortado»;
+la pantalla pausada muestra 48 lecturas, 48/247 subpáginas, 7/74
+actividades y cuatro bloqueos. No es la misma ejecución #9, por lo que
+no se atribuye toda la diferencia de cobertura al cambio de versión.
+La causa está en `replanificar`: reencolaba fallos completados oficialmente
+y reiniciaba sus presupuestos. Además el contador de incompletas ignoraba
+las subpáginas. Se acota el repaso, se conserva la evidencia ya válida,
+se registran los menús que cambian la página como no automatizables en la
+tarea y se separan las actividades personales de los permisos del navegador.
+El caso de video sin texto no se acredita como lectura ni finalización.
+Los cuatro bloqueos individuales de #11 no se consideran resueltos por
+este límite: hace falta diagnóstico puntual de su DOM y marcos.
+
+Validación: 102 pruebas dirigidas en Linux con Chromium headless,
+incluidas nueve nuevas; una prueba de extensión completa excluida.
+Las siete iniciales nuevas fallaban en 0.9.11. Sin Qwen real, sin ejecución
+en Windows ni acceso al aula. Reanudar #11 sin iniciar otro recorrido;
+si termina con fallos, no reintentar en bloque. Las prácticas autorizadas
+mantienen su camino existente; no se automatizan evaluaciones personales.
 
 ## 0.9.11: recuperación de subtemas con menú plegado
 

@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.9.12 - 2026-12-28 (recorrido acotado)
+
+- La ejecución #11 mostró 48/247 subpáginas inspeccionadas, 7/74 actividades,
+  4 bloqueos y una segunda pasada automática. Elimina esa replanificación
+  masiva en repaso, con migración de la cola antigua no iniciada.
+- Dos aperturas por actividad y revisión explícita, sin restablecer el
+  presupuesto al reaparecer un enlace. El menú tiene un límite de dos
+  fallos por padre en vez de por página; si cambia la URL, no se pulsa
+  de nuevo automáticamente en esa tarea. Solo se reabre el padre sin
+  botón estructural conocido una vez.
+- Una página con video identificado, encabezado correcto y sin texto
+  verificable queda pendiente personal; no se acredita como leída.
+  Una etiqueta de transcripción detectada no prueba que se haya leído.
+- El panel separa subpáginas con marca pendiente, sin marca y permisos
+  técnicos. No cambia el avance oficial ni las políticas de evaluación.
+- Validación: las siete regresiones iniciales fallaban en 0.9.11 y
+  pasan en 0.9.12. Nueve pruebas nuevas en total; 102 pruebas dirigidas
+  aprobadas, incluidas dos DOM con Chromium headless y rutas interceptadas.
+  Una prueba de extensión completa excluida; no se ejecutó la suite total.
+  Falta validar en Windows y en el aula real. Sin dependencias ni esquema nuevo.
+
+
 ## 0.9.11 - 2026-12-27 (menús de lección plegados)
 
 - El diagnóstico de #9 confirmó que los enlaces 13.1.1 y 13.2.1 desaparecen

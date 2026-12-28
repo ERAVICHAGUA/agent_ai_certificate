@@ -2,7 +2,22 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.11 (índice plegado de LFS101)
+## Versión actual: 0.9.12 (una pasada sin barrido automático)
+
+En modo repaso el agente no vuelve al comienzo para releer en bloque los
+fallos. Permite dos intentos de apertura por actividad y revisión explícita.
+Los fallos del índice tienen un límite por padre; si un menú cambia la URL,
+no vuelve a pulsarse automáticamente en la tarea. Una ejecución 0.9.11
+pausada conserva las lecturas válidas y cancela la cola de segunda pasada
+que aún no empezó. Los videos sin texto verificable quedan para la persona;
+el panel cuenta subpáginas sin completar y permisos por separado.
+
+Prueba focalizada: `python -m pytest tests/test_recorrido_102.py -q`.
+Para validar en Windows, reanudar la #11 que ya está pausada, no crear otra
+tarea. Comparar las 48 lecturas distintas y las 247 subpáginas detectadas,
+y comprobar que no se reprogramen todos los fallos al llegar al final.
+
+### Índice plegado de LFS101 (0.9.11)
 
 Reconoce los botones de menú de cada lección mediante su contenedor y la ruta
 del padre, incluso cuando varias lecciones se llaman Introduction. Puede
@@ -14,8 +29,7 @@ sin verificar quedan pendientes. El inventario fallido no se repite en cada pág
 Prueba focalizada: `python -m pytest tests/test_indice_101.py tests/test_indice_100.py -q`.
 Incluye Chromium con solicitudes interceptadas y una reconstrucción mínima del
 DOM descrito en el diagnóstico del capítulo 13; no accede a cuentas reales.
-Para validar en Windows: actualizar backend y extensión, seleccionar #9 y
-revisar pendientes sin crear otra ejecución. No equivale a completar el curso.
+Esta prueba no equivale a completar el curso ni a validar el portal en vivo.
 
 ### Evidencia y panel compacto (0.9.9)
 

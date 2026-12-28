@@ -15,10 +15,12 @@
    Validar el caso acotado con el aula real antes de declarar la 1.0.
 5. 0.9.11: recuperar menús plegados del índice sin abrir lecciones pendientes.
    Verificar #9, capítulos 12 y 13, y distinguir los bloqueos de portada.
-6. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
+6. 0.9.12: limitar reintentos y finalizar la pasada sin volver al inicio.
+   Reanudar #11 con la cola restante; diagnosticar los fallos individuales.
+7. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
    medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
-7. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
-8. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
+8. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
+9. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
 
 No se considera 1.0 liberada hasta que las verificaciones reales sean satisfactorias.
 

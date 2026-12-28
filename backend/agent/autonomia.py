@@ -42,6 +42,8 @@ ACCION_DE = {
 }  # fmt: skip
 MAX_FALLOS = 5  # seguidos
 MAX_INTENTOS = 3  # por actividad
+MAX_APERTURAS_REPASO = 2  # navegación por actividad y revisión explícita
+MAX_FALLOS_INDICE = 2  # por padre, aunque cambie la página
 MAX_RESPUESTAS = 2  # por ejercicio
 MAX_BLOQUES = 500  # tope de seguridad; no detener a los 80 si sigue cambiando el contenido
 MAX_ESPERAS_AULA = 5  # espera acotada si el reproductor aún no aparece
@@ -55,7 +57,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.11"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.9.12"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -314,6 +316,23 @@ def reiniciar_lectura(a: dict, nota: str) -> None:
     a.pop("alcance_pagina", None)
 
 
+def preparar_recorrido(e: dict) -> None:
+    """Al reanudar 0.9.11, no continuar la segunda barrida automática que dejó en cola."""
+    if e.get("version_recorrido") == VERSION:
+        return
+    if e.get("nivel") == "repaso":
+        for a in e.get("actividades", {}).values():
+            if (a.get("estado") == PENDIENTE
+                    and a.get("nota") == "Segunda inspeccion tecnica; controles actualizados"
+                    and not a.get("intentos") and not a.get("esperas") and not a.get("visto")):
+                causa = a.get("causa") or "Fallo tecnico anterior"
+                a.update(estado=BLOQUEADA, nota=causa, reintentable=False)
+        # Las aperturas ya propuestas cuentan; una actualización no habilita más clics.
+        for a in e.get("actividades", {}).values():
+            a.setdefault("aperturas_repaso", a.get("intentos", 0))
+    e["version_recorrido"] = VERSION
+
+
 def revisable(a: dict) -> bool:
     return (
         a.get("completada") is True and a.get("tipo") not in DE_PERSONA
@@ -329,14 +348,18 @@ def revisar_pendientes(e: dict) -> int:
     if e["nivel"] != "repaso":
         return 0
     total = 0
-    for a in e["actividades"].values():
+    for url, a in e["actividades"].items():
         if revisable(a):
             reiniciar_lectura(a, "Revisar cobertura y fallos registrados")
+            a["aperturas_repaso"] = 0
             total += 1
-        elif a.get("indice_leccion") == "pendiente":
+        elif (a.get("indice_leccion") == "pendiente"
+              and not e.get("indices_navegan", {}).get(url)):
             # Reintentar el menú técnico sin abrir su lección.
             total += 1
     e.pop("intentos_indice", None)
+    e.pop("fallos_indice", None)
+    e.pop("reaperturas_indice", None)
     e.update(replanificado=False, accion=None, propuesta=None, revision_paginas=2)
     e.pop("confirmacion_pendiente", None)
     return total
@@ -346,6 +369,7 @@ def nuevo_estado(objetivo: str, o: Observacion, nivel: str, motivo: str) -> dict
     return {
         "esquema_evidencia": ESQUEMA_EVIDENCIA,
         "version_inicio": VERSION,
+        "version_recorrido": VERSION,
         "revision_paginas": 2,
         "metas": objetivos(objetivo),
         "nivel": nivel,
@@ -381,6 +405,7 @@ class Motor:
     def __init__(self, e: dict, sesion, ia, plataforma: str, curso: str):
         preparar_evidencia(e)
         reparar_jerarquia(e)
+        preparar_recorrido(e)
         # Una orden preparada antes de cambiar la huella no puede verificarse con la nueva.
         previa = e.get("accion") or {}
         if previa.get("antes") and previa.get("verificador") != VERIFICADOR_MARCO:
@@ -470,11 +495,25 @@ class Motor:
             )
         if hecho and tipo == "navegar" and not paginas.coincide(o.url, accion["href"]):
             hecho, motivo = False, "La pagina no cambio a esa direccion"
-        if hecho and accion.get("padre_indice"):
+        if accion.get("padre_indice"):
             padre = accion["padre_indice"]
+            a = self.e["actividades"].get(padre, {})
+            fallos = self.e.setdefault("fallos_indice", {})
+            # Si un botón de menú navega, no repetirlo automáticamente ni siquiera
+            # tras una revisión: ya no podemos tratarlo como control de solo lectura.
             if (paginas.canonica(o.url) != paginas.canonica(accion["destino"])
-                    or not self._indice_visible(o, padre)):
+                    or "desplegar cambio la pagina" in normalizar(motivo)):
+                hecho, motivo = False, "El menu cambio la pagina"
+                a.update(indice_leccion="pendiente", motivo_indice=motivo)
+                self.e.setdefault("indices_navegan", {})[padre] = True
+            elif hecho and not self._indice_visible(o, padre):
                 hecho, motivo = False, "El indice del padre no mostro sus subtemas"
+            if hecho:
+                fallos.pop(padre, None)
+                a.pop("motivo_indice", None)
+            else:
+                fallos[padre] = fallos.get(padre, 0) + 1
+                a["motivo_indice"] = motivo[:200]
         elif hecho and tipo == "expandir" and "marco" not in accion:
             iguales = [x for x in o.elementos if x.nombre == accion["nombre"]]
             if iguales and not any(x.expandido for x in iguales):
@@ -577,6 +616,15 @@ class Motor:
     def _recuperar(self, accion: dict, motivo: str) -> None:
         a = self.e["actividades"].get(accion["destino"])
         if not a or a["estado"] != PENDIENTE:
+            return
+        if self.e["nivel"] == "repaso":
+            if a.get("aperturas_repaso", a["intentos"]) >= MAX_APERTURAS_REPASO:
+                a.update(estado=BLOQUEADA, nota=f"Dos intentos de apertura: {motivo}"[:200],
+                         causa=motivo[:200], reintentable=False)
+            else:
+                self.decidio(
+                    "regla", f"Una ultima apertura de «{a['nombre']}» si el enlace sigue visible"
+                )
             return
         if a["intentos"] < 2:
             self.decidio("regla", f"Reintentar «{a['nombre']}» antes de decidir nada")
@@ -932,6 +980,13 @@ class Motor:
         ):
             return self._ilegible(url, a, o, "La subpagina aun no muestra su encabezado")
         tema_visible = a.get("pagina_pos") is not None and hay_leccion(texto, o.encabezados)
+        if (self.e["nivel"] == "repaso" and a.get("pagina_pos") is not None
+                and rotulo_actual and o.video.detectados and not o.video.transcripcion
+                and not hay_leccion(texto, o.encabezados)
+                and not any(m.controles for m in marcos)):
+            a.update(estado=PERSONA, nota=video, reintentable=False)
+            self.anotar(f"Video sin texto verificable: {a['nombre']}; no lo reproduzco", url)
+            return None
         if (origenes and not marcos and len(texto) < PORTADA and not tema_visible):
             return self._ilegible(url, a, o, "El reproductor de la leccion no llego a cargar")
         if any(m.controles for m in marcos):
@@ -942,6 +997,12 @@ class Motor:
             if self._solo_portada(
                 a, texto, bool(marcos) and bool(politicas.regla(o.url).get("marcos"))
             ):
+                if (self.e["nivel"] == "repaso" and a.get("pagina_pos") is not None
+                        and rotulo_actual and o.video.detectados and not o.video.transcripcion):
+                    a.update(estado=PERSONA, nota=video + "; texto insuficiente para verificar",
+                             reintentable=False)
+                    self.anotar(f"Video sin texto verificable: {a['nombre']}", url)
+                    return None
                 vistos = [c.nombre[:40] for m in marcos for c in m.controles][:12]
                 self.decidio(
                     "regla", f"Controles que veo en «{a['nombre']}»: {vistos or 'ninguno'}"
@@ -1107,7 +1168,7 @@ class Motor:
             "subtitulos": v.subtitulos or antes.get("subtitulos", False),
         }
         if dato["transcripcion"]:
-            return "Video con transcripcion (procesada como texto); verlo te toca a ti"
+            return "Se detecto transcripcion; solo texto legible, video no reproducido"
         if dato["subtitulos"]:
             return "Video con subtitulos, sin transcripcion legible; verlo te toca a ti"
         return "Video sin transcripcion ni subtitulos accesibles: verlo te toca a ti"
@@ -1119,20 +1180,15 @@ class Motor:
                      if a["estado"] == BLOQUEADA and a.get("reintentable")]  # fmt: skip
         if not atascadas or e.get("replanificado"):
             return False
-        # En una lectura completa, una segunda ronda de fallos técnicos comprobados
-        # no depende de que el modelo decida abandonar. Nunca reintenta evaluaciones
-        # ni lecciones sin marca oficial de completada.
-        tecnicas = [a for a in atascadas if a.get("completada") is True
-                    and a.get("tipo") not in DE_PERSONA
-                    and any(t in a.get("causa", "").lower() for t in (
-                        "marco", "reproductor", "portada", "subpagina", "componente no verificado",
-                    ))]
-        if e["nivel"] == "repaso" and tecnicas:
+        if e["nivel"] == "repaso":
+            # La primera pasada ya dejó evidencia y causas. Volver al comienzo
+            # no aporta una estrategia distinta: reservar la revisión a una orden explícita.
             e["replanificado"] = True
-            for a in tecnicas:
-                reiniciar_lectura(a, "Segunda inspeccion tecnica; controles actualizados")
-            self.decidio("regla", f"Segunda ronda acotada para {len(tecnicas)} fallos tecnicos")
-            return True
+            e["evitadas"] = e.get("evitadas", 0) + len(atascadas)
+            self.decidio(
+                "regla", f"Termino la pasada: {len(atascadas)} fallos quedan para revision"
+            )
+            return False
         if not self.ia:
             return False
         causas_de = [a.get("causa") for a in atascadas]
@@ -1350,6 +1406,9 @@ class Motor:
     ) -> dict | None:
         if self.e["nivel"] != "repaso" or not padre:
             return None
+        if (self.e.get("indices_navegan", {}).get(padre)
+                or self.e.get("fallos_indice", {}).get(padre, 0) >= MAX_FALLOS_INDICE):
+            return None
         botones = [x for x in self._expansores(o) if x.padre_href == padre]
         if len(botones) != 1 or botones[0].expandido is not False:
             return None
@@ -1479,6 +1538,12 @@ class Motor:
                     "destino": url,
                     "huella": f"actual {a['intentos']}",
                 }
+            if (e["nivel"] == "repaso"
+                    and a.get("aperturas_repaso", a["intentos"]) >= MAX_APERTURAS_REPASO):
+                a.update(estado=BLOQUEADA, nota="Se agotaron dos intentos de apertura",
+                         reintentable=False)
+                self.anotar(f"Bloqueada: {a['nombre']} (dos intentos de apertura)", url, error=True)
+                continue
             if url in enlaces:
                 if a["intentos"] >= MAX_INTENTOS:
                     a.update(estado=BLOQUEADA, nota="Se agotaron los intentos de abrir el enlace")
@@ -1499,8 +1564,11 @@ class Motor:
             if (url not in enlaces and padre in enlaces and padre != paginas.base(o.url)
                     and self.e["actividades"][padre].get("completada") is True
                     and marca_vigente(padre)
-                    and not a.get("reapertura_padre")):
+                    and not a.get("reapertura_padre")
+                    and not self.e["actividades"][padre].get("indice_leccion")
+                    and padre not in e.get("reaperturas_indice", [])):
                 a["reapertura_padre"] = True
+                e.setdefault("reaperturas_indice", []).append(padre)
                 return self._accion(
                     "navegar", enlaces[padre], "Reabrir indice de subpaginas", padre
                 ) | {"href": padre, "requiere_completada": e["nivel"] == "repaso"}
@@ -1530,6 +1598,8 @@ class Motor:
 
     def _abrir(self, candidata: tuple, quien: str, motivo: str) -> dict:
         url, a, enlace = candidata
+        if self.e["nivel"] == "repaso":
+            a["aperturas_repaso"] = a.get("aperturas_repaso", a["intentos"]) + 1
         a["intentos"] += 1
         self.decidio(quien, f"Siguiente leccion: {a['nombre']}. {motivo}".rstrip(". "))
         return self._accion("navegar", enlace, f"Abrir «{a['nombre']}»", url) | {
@@ -1823,6 +1893,9 @@ def cobertura(e: dict) -> dict:
         "practicas_resueltas": sum(
             x["estado"] == "correcto" for x in e.get("ejercicios", {}).values()
         ),
+        "permisos_tecnicos": sum(a["estado"] == PERMISO for a in actividades),
+        "subpaginas_sin_completar": sum(a.get("completada") is False for a in temas),
+        "subpaginas_estado_desconocido": sum(a.get("completada") is None for a in temas),
         "subpaginas_detectadas": len(temas),
         "subpaginas_inspeccionadas": sum(evidencia_valida(a) for a in temas),
         "sin_indice_confirmado": len(sin_indice),
@@ -1831,8 +1904,11 @@ def cobertura(e: dict) -> dict:
         "indice_truncado": bool(e.get("indice_truncado")),
         "cuestionarios_personales": sum(a.get("tipo") == "cuestionario" for a in raices),
         "examenes_personales": sum(a.get("tipo") == "evaluacion_final" for a in raices),
-        "revisables": sum(revisable(a) or a.get("indice_leccion") == "pendiente"
-                         for a in actividades) if e.get("nivel") == "repaso" else 0,
+        "revisables": sum(
+            revisable(a) or (a.get("indice_leccion") == "pendiente"
+                             and not e.get("indices_navegan", {}).get(u))
+            for u, a in e["actividades"].items()
+        ) if e.get("nivel") == "repaso" else 0,
     }
 
 
@@ -1849,6 +1925,8 @@ def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
         nota = a["nota"]
         if a.get("alcance_pagina") == "pagina_visible_sin_indice" and not a.get("agrupador"):
             estado = PENDIENTE if estado == HECHA else estado
+        if a.get("motivo_indice") and a.get("indice_leccion") == "pendiente":
+            nota = (nota + "; Menu: " + a["motivo_indice"]).strip("; ")
         if a.get("temas_sin_direccion"):
             extra = "Subtemas sin enlace verificable: " + ", ".join(a["temas_sin_direccion"])
             nota = (nota + "; " + extra).strip("; ")
