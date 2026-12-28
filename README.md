@@ -1,5 +1,9 @@
 # CertiAgent AI
 
+**0.10.1:** ante el aviso real de inicio de sesión de Linux Foundation, el agente
+pausa la misma tarea antes de hacer clic o procesar una lectura. No hace falta
+reiniciar el recorrido ni abrir otra demo. Consulta `docs/DEVELOPMENT_STATUS.md`.
+
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
 ## Versión actual: 0.10.0 (resolver una práctica abierta)

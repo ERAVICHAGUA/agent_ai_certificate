@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import config
+from backend.agent.autonomia import VERSION
 from backend.api import agente, cursos, ia, importar, panel, tareas
 from backend.core import recuerdos
 from backend.database.conexion import Base, crear_motor
@@ -11,7 +12,7 @@ from backend.models import tablas  # noqa: F401  (registra las tablas)
 
 
 def crear_app(url_bd: str | None = None) -> FastAPI:
-    app = FastAPI(title="CertiAgent AI", version="0.10.0")
+    app = FastAPI(title="CertiAgent AI", version=VERSION)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.state.motor = crear_motor(url_bd or config.url_base_datos())
     Base.metadata.create_all(app.state.motor)
@@ -29,4 +30,3 @@ def crear_app(url_bd: str | None = None) -> FastAPI:
         return {"estado": "ok", "presupuesto_cero": config.ZERO_BUDGET_MODE}
 
     return app
-

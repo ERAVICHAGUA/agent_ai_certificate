@@ -57,13 +57,26 @@ def es_pagina_de_acceso(url: str) -> bool:
     return (partes.hostname or "") in PROVEEDORES or bool(RUTA_DE_ACCESO.search(partes.path))
 
 
+def aviso_acceso_lf(url: str, texto: str) -> bool:
+    """Aviso visto en el aula real: la ruta de la lección no cambia al perder la sesión."""
+    partes = urlsplit(url)
+    plano = " ".join(texto.casefold().split())
+    return (
+        partes.scheme == "https"
+        and partes.hostname in ("trainingportal.linuxfoundation.org", "linux.thoughtindustries.com")
+        and partes.path.startswith("/learn/course/")
+        and "sign in/register to access" in plano
+        and "must be signed in to the linux foundation learner dashboard" in plano
+    )
+
+
 def clasificar_estado(url: str, texto: str, pide_clave: bool, captcha: bool = False) -> str:
     partes = urlsplit(url)
     if partes.hostname == "accounts.google.com" and (
         "/signin/rejected" in partes.path or RECHAZO.search(texto)
     ):
         return "navegador_rechazado"
-    if not (pide_clave or es_pagina_de_acceso(url)):
+    if not (pide_clave or es_pagina_de_acceso(url) or aviso_acceso_lf(url, texto)):
         return LISTO
     if CLAVE_MAL.search(texto):
         return "credenciales_erroneas"

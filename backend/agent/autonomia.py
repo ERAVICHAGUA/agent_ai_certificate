@@ -56,7 +56,8 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.10.0"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.10.1"
+VERSION_RECORRIDO = "0.10.0"  # esta corrección de acceso no reinicia los límites de recorrido
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -315,7 +316,7 @@ def reiniciar_lectura(a: dict, nota: str) -> None:
 
 def preparar_recorrido(e: dict) -> None:
     """Al reanudar 0.9.11, no continuar la segunda barrida automática que dejó en cola."""
-    if e.get("version_recorrido") == VERSION:
+    if e.get("version_recorrido") == VERSION_RECORRIDO:
         return
     if e.get("nivel") == "repaso":
         for a in e.get("actividades", {}).values():
@@ -327,7 +328,7 @@ def preparar_recorrido(e: dict) -> None:
         # Las aperturas ya propuestas cuentan; una actualización no habilita más clics.
         for a in e.get("actividades", {}).values():
             a.setdefault("aperturas_repaso", a.get("intentos", 0))
-    e["version_recorrido"] = VERSION
+    e["version_recorrido"] = VERSION_RECORRIDO
 
 
 def revisable(a: dict) -> bool:
@@ -366,7 +367,7 @@ def nuevo_estado(objetivo: str, o: Observacion, nivel: str, motivo: str) -> dict
     return {
         "esquema_evidencia": ESQUEMA_EVIDENCIA,
         "version_inicio": VERSION,
-        "version_recorrido": VERSION,
+        "version_recorrido": VERSION_RECORRIDO,
         "revision_paginas": 2,
         "metas": objetivos(objetivo),
         "nivel": nivel,
@@ -1101,7 +1102,7 @@ class Motor:
             select(Memoria.contenido).where(Memoria.tipo == "fallo", Memoria.actividad == url)
         ).all()
         if not larga and (
-            iguales >= 2 or any(VERSION in x and causa in x for x in map(str, previo))
+            iguales >= 2 or any(VERSION_RECORRIDO in x and causa in x for x in map(str, previo))
         ):
             limite = 2
             if a["esperas"] == 1:
@@ -1122,7 +1123,7 @@ class Motor:
             return {"tipo": "observar", "texto": f"Volver a leer «{a['nombre']}»",
                     "destino": url, "huella": f"espera {a['esperas']}"}  # fmt: skip
         a.update(estado=BLOQUEADA, nota=causa[:200], reintentable=True, causa=causa)
-        self.guardar("fallo", url, {"causa": causa, "version": VERSION})
+        self.guardar("fallo", url, {"causa": causa, "version": VERSION_RECORRIDO})
         self.anotar(f"{causa}: {a['nombre']}"[:250], o.url, error=True)
         return None
 

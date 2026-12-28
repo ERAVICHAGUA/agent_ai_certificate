@@ -21,10 +21,13 @@
    local, dos intentos y sin navegación curricular. Validar Qwen3 en Windows
    con dos preguntas. Extender a actividades externas únicamente tras revisión
    de autorización y adaptación verificable.
-8. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
+8. 0.10.1: comprobación en vivo de acceso a LFS101; corregida la pausa ante aviso
+   de sesión no iniciada. Falta prueba real con la extensión instalada y sesión local;
+   no repetir demos ni recorridos completos como requisito para esa comprobación.
+9. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
    medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
-9. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
-10. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
+10. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
+11. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
 
 No se considera 1.0 liberada hasta que las verificaciones reales sean satisfactorias.
 

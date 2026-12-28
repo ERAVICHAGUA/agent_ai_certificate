@@ -19,6 +19,7 @@ from backend import config
 from backend.agent import autonomia, memoria, practicas
 from backend.agent.observacion import Observacion, TextoMarco
 from backend.api.panel import clave_curso, de_la_extension
+from backend.auth.gestor import aviso_acceso_lf
 from backend.core import politicas
 from backend.ia import crear_ia
 from backend.models.tablas import EjecucionAgente, Memoria
@@ -252,8 +253,6 @@ def _avanzar(
 ) -> dict:
     inicio = time.perf_counter()
     accion = None
-    agente = autonomia.Motor(fila.datos, s, _modelo(), fila.plataforma, fila.curso)
-    agente.captura = datos.captura
     for clave_, valor in (("autorizadas", []), ("decisiones", []), ("propuesta", None),
                           ("planificado", False), ("objetivo", fila.objetivo)):  # fmt: skip
         fila.datos.setdefault(clave_, valor)  # tareas guardadas por la 0.7.0
@@ -261,7 +260,20 @@ def _avanzar(
         estado = "detenida"
         fila.datos["bloqueo"] = "Parada de emergencia activa (reanudar.bat la quita)"
         fila.datos["accion"] = None
+    elif aviso_acceso_lf(
+        datos.observacion.url,
+        "\n".join([*datos.observacion.encabezados, datos.observacion.texto]),
+    ):
+        # No certificar el clic anterior contra una pantalla de acceso ni llamar al modelo.
+        estado = "pausada"
+        fila.datos.update(
+            accion=None, propuesta=None,
+            bloqueo="El aula pide iniciar sesion. Reanuda cuando recuperes el acceso.",
+        )
+        fila.datos.pop("confirmacion_pendiente", None)
     else:
+        agente = autonomia.Motor(fila.datos, s, _modelo(), fila.plataforma, fila.curso)
+        agente.captura = datos.captura
         if previo:
             agente.verificar(
                 previo.hecho, previo.motivo, datos.observacion, datos.marcos, previo.asentada

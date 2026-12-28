@@ -1,5 +1,27 @@
 # Estado del desarrollo (2026-12-28)
 
+## 0.10.1: comprobación del acceso en el aula real
+
+En el navegador conectado a la nube, se consultó en vivo la página pública de
+LFS101: el selector `article` de su adaptador sigue identificando 19 entradas
+(Welcome y capítulos 1–18, incluidos 12 y 13). Se abrió también la URL de
+`user-environment/introduction?page=1` del portal real. El desplegable Menu pasó
+de cerrado a abierto sin cambiar la URL, pero el índice de subtemas no está
+disponible: la página exige iniciar sesión. El encabezado observado fue
+«Sign In/Register To Access» y el texto confirma que se requiere la sesión LF.
+No hay acceso a Chrome, Ollama ni SQLite del usuario desde este entorno.
+
+Con ese aviso exacto (sin credenciales ni material privado), el detector anterior
+respondía `listo` y el motor de la extensión enviaba una acción de menú.
+Se corrigen ambos: pausa en la misma ejecución antes de comprobar una orden
+anterior o de invocar el modelo; no se crea evidencia de una lectura y se permite
+reanudar al recuperar la sesión. No cambian políticas ni límites de recorrido
+(la revisión de recorrido sigue siendo 0.10.0). No se supone que esto explique
+los fallos antiguos del aula con sesión. Dos regresiones inicialmente fallaron;
+después pasaron 76 pruebas dirigidas (4 pruebas de navegador no ejecutadas,
+3 avisos de dependencias). No se creó otra demo ni se ejecutó Qwen3 real.
+No se probaron actividades del aula autenticada ni se enviaron respuestas.
+
 ## 0.10.0: resolución de práctica abierta
 
 El resolvedor preexistente dependía del recorrido del índice y podía atribuir
