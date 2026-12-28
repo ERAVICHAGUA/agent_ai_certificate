@@ -29,6 +29,7 @@ function botones() {
   const estado = tarea?.estado;
   const sigue = corriendo();
   $('iniciar').disabled = sigue;
+  $('agentePractica').disabled = sigue;
   $('agenteEjecuciones').disabled = sigue || estado === 'esperando_permiso'
     || $('agenteEjecuciones').options.length < 2;
   $('agentePausar').disabled = ocupadoAgente || estado !== 'en_curso';
@@ -52,6 +53,7 @@ function pintar() {
   $('agenteObjetivo').textContent = tarea.objetivo;
   $('agentePlataforma').textContent = tarea.plataforma;
   $('agenteCurso').textContent = tarea.curso;
+  if ($('agenteResumen').dataset) $('agenteResumen').dataset.modo = tarea.modo || 'curso';
   $('agenteEstado').textContent = ESTADOS[tarea.estado] || tarea.estado;
   $('agenteAccion').textContent = tarea.pensando ? 'Planificando' : tarea.accion?.texto || 'Ninguna';
   $('agenteActividad').textContent = tarea.actividad_actual || 'Sin identificar';
@@ -75,7 +77,13 @@ function pintar() {
       + (c.subpaginas_estado_desconocido ? ' · ' + c.subpaginas_estado_desconocido + ' sin dato' : '')
     : 'Sin datos';
   $('agentePracticas').textContent = c && c.practicas_resueltas != null
-    ? String(c.practicas_resueltas) : 'Sin datos';
+    ? c.practicas_resueltas + (tarea.modo === 'practica'
+      ? '/' + tarea.total_practicas + (c.practicas_previas ? ' · ' + c.practicas_previas + ' previas' : '')
+      : '') : 'Sin datos';
+  filas('agenteResultados', (tarea.ejercicios || []).map(e =>
+    e.enunciado + ': ' + e.estado.replaceAll('_', ' ') + ' · ' + e.intentos + ' intento(s)'
+      + (e.resultados?.length ? ' · ' + e.resultados.map(r => r.opcion + ' → ' + r.estado).join('; ') : '')
+      + (e.motivo ? ' · ' + e.motivo : '')));
   $('agenteEvaluaciones').textContent = c
     ? c.cuestionarios_personales + ' cuestionarios · ' + c.examenes_personales + ' exámenes'
     : 'Sin datos';
@@ -272,13 +280,18 @@ async function comprobarVersion() {
   }
 }
 
-async function arrancar(reanudar, leccion) {
+async function arrancar(reanudar, leccion, practica = false) {
   if (ocupadoAgente || tarea?.estado === 'en_curso') return;
   if (trabajo) { $('agenteAviso').textContent = 'Espera a que termine la conversación en curso.'; return; }
   if (!LEIBLE.test(pestana?.url || '')) { $('agenteAviso').textContent = 'Abre primero un curso en esta ventana.'; return; }
   const origen = pestana;
+  if (practica && !/^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(origen.url)) {
+    $('agenteAviso').textContent = 'Resolución disponible en prácticas locales autorizadas; '
+      + 'este portal no está habilitado para responder.';
+    return;
+  }
   const anterior = tarea;
-  const objetivo = $('objetivo').value.trim();
+  const objetivo = practica ? 'Resolver práctica independiente abierta' : $('objetivo').value.trim();
   if (!reanudar && objetivo.length < 3) {
     $('agenteAviso').textContent = 'Escribe un objetivo antes de iniciar.';
     return;
@@ -293,6 +306,9 @@ async function arrancar(reanudar, leccion) {
     // Chrome necesita que la solicitud nazca del clic, antes de otros awaits.
     if (!(await permisosDelCurso())) throw new Error('No diste permiso para leer este sitio.');
     await comprobarVersion();
+    if (practica && !(await pedir('/agente/permisos?url=' + encodeURIComponent(origen.url))).practica) {
+      throw new Error('Este sitio no permite resolución automática. No se envió ninguna respuesta.');
+    }
     const { tarea: activa, propia } = await chrome.storage.local.get(['tarea', 'propia']);
     const otras = new Set([activa?.id, propia?.id]);
     for (const id of otras) {
@@ -302,7 +318,14 @@ async function arrancar(reanudar, leccion) {
         throw new Error('Hay otra ejecución activa (#' + otra.id + '). Detenla antes de continuar.');
       }
     }
-    pestanaAgente = await pestanaPropia(reanudar ? anterior?.id : null, origen);
+    if (practica) {
+      // Usa la pestaña que ya abrió la persona para que pueda comprobar la selección.
+      // Nunca navega a otra página en esta modalidad.
+      await chrome.tabs.update(origen.id, { autoDiscardable: false });
+      pestanaAgente = origen.id;
+    } else {
+      pestanaAgente = await pestanaPropia(reanudar ? anterior?.id : null, origen);
+    }
     const pagina = await leerPestana(pestanaAgente);
     pagina.observacion.concedidos = await concedidosDe(reanudar ? anterior?.permisos || [] : []);
     await chrome.storage.local.set({ aviso: '' });
@@ -312,7 +335,7 @@ async function arrancar(reanudar, leccion) {
     } else if (reanudar) {
       respuesta = await enviar('/agente/' + anterior.id + '/reanudar', pagina);
     } else {
-      respuesta = await enviar('/agente/iniciar', { ...pagina, objetivo });
+      respuesta = await enviar('/agente/iniciar', { ...pagina, objetivo, modo: practica ? 'practica' : 'curso' });
     }
     await chrome.storage.local.set({
       propia: { id: respuesta.id, tabId: pestanaAgente }, pendientes: respuesta.permisos,
@@ -362,6 +385,13 @@ async function recuperarTarea() {
       ultima = propia ? await pedir('/agente/tareas/' + propia.id).catch(() => null) : null;
       if (seleccionManual && (!ultima || !['en_curso', 'esperando_permiso'].includes(ultima.estado))) return;
     }
+    // Al regresar del ensayo al aula, una ejecución de práctica terminada no
+    // debe ocultar el historial de ese curso (por ejemplo, la #11).
+    if (ultima?.modo === 'practica' && !['en_curso', 'esperando_permiso'].includes(ultima.estado)
+        && LEIBLE.test(pestana?.url || '') && !pestana.url.startsWith(ultima.curso_url)) {
+      ultima = await pedir('/agente/actual?url=' + encodeURIComponent(pestana.url.split(/[?#]/)[0]))
+        .catch(() => ultima);
+    }
     if (!ultima && LEIBLE.test(pestana?.url || '')) {
       ultima = await pedir('/agente/actual?url=' + encodeURIComponent(pestana.url.split(/[?#]/)[0]));
     }
@@ -389,6 +419,7 @@ $('agenteEjecuciones').addEventListener('change', seleccionarEjecucion);
 $('tabChat').addEventListener('click', () => elegir(true));
 $('tabAgente').addEventListener('click', () => elegir(false));
 $('iniciar').addEventListener('click', () => arrancar(false));
+$('agentePractica').addEventListener('click', () => arrancar(false, null, true));
 $('agenteReanudar').addEventListener('click', () => arrancar(true));
 $('agenteProponer').addEventListener('click', () => arrancar(true, tarea?.propuesta?.url));
 $('agentePausar').addEventListener('click', () => detenerOPausar('pausar'));

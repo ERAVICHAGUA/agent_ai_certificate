@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend import config
-from backend.agent import autonomia, memoria
+from backend.agent import autonomia, memoria, practicas
 from backend.agent.observacion import Observacion, TextoMarco
 from backend.api.panel import clave_curso, de_la_extension
 from backend.core import politicas
@@ -42,6 +42,7 @@ class Vista(BaseModel):
 
 class Inicio(Vista):
     objetivo: str = Field(min_length=3, max_length=500)
+    modo: Literal["curso", "practica"] = "curso"
 
 
 class Duraciones(BaseModel):
@@ -164,7 +165,8 @@ def _publico(
         "estado": fila.estado,
         "accion": accion if fila.estado == "en_curso" else None,
         "orden": e.get("orden", 0),
-        "capturar": politicas.permite(e.get("inicio", ""), "capturar"),
+        "capturar": (e.get("modo") != "practica"
+                     and politicas.permite(e.get("inicio", ""), "capturar")),
         "pensando": False,
         "permisos": autonomia.permisos_pendientes(e),
     }
@@ -185,6 +187,14 @@ def _publico(
         "version_inicio": e.get("version_inicio"),
         "historica": e.get("esquema_evidencia") != autonomia.ESQUEMA_EVIDENCIA,
         "objetivo": fila.objetivo,
+        "modo": e.get("modo", "curso"),
+        "ejercicios": [
+            {"enunciado": d["enunciado"], "estado": d["estado"],
+             "intentos": len(d["probadas"]), "resultados": d.get("resultados", []),
+             "motivo": d.get("motivo")}
+            for d in e.get("ejercicios", {}).values()
+        ],
+        "total_practicas": len(e.get("inventario_practica", e.get("ejercicios", {}))),
         "plataforma": fila.plataforma,
         "curso": e["curso_titulo"],
         "curso_url": fila.curso,
@@ -259,7 +269,7 @@ def _avanzar(
         accion, estado = agente.paso(datos.observacion, datos.marcos)
         if accion:
             fila.datos["orden"] = fila.datos.get("orden", 0) + 1
-        if not PARADA.exists():
+        if not PARADA.exists() and fila.datos.get("modo") != "practica":
             _documentos(agente)
         if (
             estado == "terminada"
@@ -308,8 +318,22 @@ def _mismo_curso(fila: EjecucionAgente, url: str) -> None:
 @router.post("/iniciar")
 def iniciar(datos: Inicio, request: Request):
     nivel, motivo = _nivel(datos.url)
+    if datos.modo == "practica" and (
+        datos.url != datos.observacion.url or not practicas.elegible(datos.observacion)
+        or any(m.evaluacion for m in datos.marcos)
+    ):
+        raise HTTPException(
+            403, "No es una práctica local autorizada y compatible. No se respondió nada."
+        )
     with Session(request.app.state.motor, expire_on_commit=False) as s:
         estado = autonomia.nuevo_estado(datos.objetivo, datos.observacion, nivel, motivo)
+        if datos.modo == "practica":
+            estado.update(
+                modo="practica", metas={"practicar": True, "documentos": False},
+                documento_practica=datos.observacion.documento,
+                inventario_practica=[practicas.clave(datos.observacion, x)
+                                     for x in datos.observacion.ejercicios],
+            )
         fila = EjecucionAgente(
             objetivo=datos.objetivo, curso=clave_curso(datos.url),
             plataforma=plataforma(datos.url), estado="en_curso", datos=estado,
@@ -338,6 +362,7 @@ def paso(identificador: int, datos: Paso, request: Request, ligero: bool = False
 def reanudar(identificador: int, datos: Vista, request: Request):
     nivel, motivo = _nivel(datos.url)
     _libre(request, identificador)
+    previo = None
     with Session(request.app.state.motor, expire_on_commit=False) as s:
         fila = _fila(s, identificador)
         _mismo_curso(fila, datos.url)
@@ -350,13 +375,18 @@ def reanudar(identificador: int, datos: Vista, request: Request):
             if not autonomia.revisar_pendientes(e):
                 raise HTTPException(409, "No hay lecturas tecnicas autorizadas para revisar")
 
-        e.update(accion=None, fallos=0, bloqueo=None, nivel=nivel, motivo=motivo, desplegados=[])
+        anterior = e.get("accion") or {}
+        if e.get("modo") == "practica" and anterior.get("tipo") == "responder":
+            previo = Paso(**datos.model_dump(), hecho=None, motivo="Verificar sin repetir")
+        else:
+            e["accion"] = None
+        e.update(fallos=0, bloqueo=None, nivel=nivel, motivo=motivo, desplegados=[])
         e["firmas"] = {}
         e["intervenciones"] = e.get("intervenciones", 0) + 1
         fila.estado = "en_curso"
         flag_modified(fila, "datos")
         s.commit()
-    return _lanzar(request, identificador, datos)
+    return _lanzar(request, identificador, datos, previo)
 
 
 class Autorizacion(Vista):
@@ -419,7 +449,8 @@ def controlar(identificador: int, orden: Literal["pausar", "detener"], request: 
 @router.get("/permisos")
 def permisos(url: str):
     """Origenes de reproductor que conviene pedir junto con el del curso, al empezar."""
-    return {"marcos": politicas.regla(url).get("marcos", [])}
+    return {"marcos": politicas.regla(url).get("marcos", []),
+            "practica": practicas.disponible(url)}
 
 
 @router.get("/actual")
@@ -473,3 +504,4 @@ def ver_memoria(url: str, request: Request):
              "fecha": m.creado.isoformat(timespec="seconds"), "contenido": m.contenido[:200]}
             for m, _ in zip(filas, range(100), strict=False)
         ]  # fmt: skip
+

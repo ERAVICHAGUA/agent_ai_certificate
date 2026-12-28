@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CertiAgent",
-  "version": "0.9.12",
+  "version": "0.10.0",
   "description": "Conversa con tu CertiAgent local sobre el curso que estas viendo.",
   "minimum_chrome_version": "116",
   "permissions": ["sidePanel", "scripting", "tabs", "activeTab", "storage", "alarms", "notifications", "power"],

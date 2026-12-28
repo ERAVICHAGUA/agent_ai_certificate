@@ -17,10 +17,14 @@
    Verificar #9, capítulos 12 y 13, y distinguir los bloqueos de portada.
 6. 0.9.12: limitar reintentos y finalizar la pasada sin volver al inicio.
    Reanudar #11 con la cola restante; diagnosticar los fallos individuales.
-7. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
+7. 0.10.0: resolver práctica abierta con confirmación nueva por pregunta, memoria
+   local, dos intentos y sin navegación curricular. Validar Qwen3 en Windows
+   con dos preguntas. Extender a actividades externas únicamente tras revisión
+   de autorización y adaptación verificable.
+8. Unificar los motores y completar la jerarquía persistente de páginas y componentes,
    medir 30 minutos y consumo de recursos; no marcar lo no observado como verificado.
-8. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
-9. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
+9. Ampliar las integraciones autorizadas y mejorar la recuperación de materiales autorizados.
+10. Gestión de credenciales obtenidas legítimamente y catálogo de oportunidades gratuitas.
 
 No se considera 1.0 liberada hasta que las verificaciones reales sean satisfactorias.
 

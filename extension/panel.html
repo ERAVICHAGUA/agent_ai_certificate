@@ -23,6 +23,7 @@
     <textarea id="objetivo" rows="2" maxlength="500" aria-label="Objetivo">Completa todo lo permitido de este curso</textarea>
     <button id="iniciar">Iniciar nueva tarea</button>
   </details>
+  <button id="agentePractica">Resolver práctica abierta</button>
   <div class="botones agenteControles">
     <button id="agenteReanudar" disabled>Reanudar</button>
     <button id="agentePausar" disabled>Pausar</button>
@@ -53,6 +54,7 @@
       <dt>Tiempos</dt><dd id="agenteRendimiento">Todavía sin pasos medidos</dd>
       <dt>Capturas</dt><dd id="agenteCapturas">sin probar</dd>
     </dl>
+    <details><summary>Resultados de prácticas</summary><ol id="agenteResultados"></ol></details>
     <details><summary>Plan de ejecución</summary><ol id="agentePlan"></ol></details>
     <details><summary>Acciones y resultados verificados</summary><ol id="agenteHistorial"></ol></details>
     <details><summary>Quién decidió (modelo o regla)</summary><ul id="agenteDecisiones"></ul></details>
@@ -105,3 +107,4 @@
 <script src="actuador.js"></script>
 <script src="panel.js"></script>
 <script src="agente.js"></script>
+

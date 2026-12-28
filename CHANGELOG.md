@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.10.0 - 2026-12-28 (práctica abierta)
+
+- Modo independiente en el mismo núcleo, API, pestaña y ejecutor: no recorre
+  capítulos ni abre evaluaciones. Botón y resultados por pregunta en el panel.
+- Identidad del documento, formulario, opción, botón y resultado; confirma
+  una actualización nueva antes de acreditar un acierto. Reserva cada intento
+  antes de pulsar y recupera la evidencia de una orden interrumpida sin reenviarla.
+- Máximo dos intentos por pregunta; solo un error inequívoco permite reintentar.
+  La UI separa resultados previos, verificados y no verificables.
+- Recupera material relacionado por SQLite FTS5, con fallback de coincidencias,
+  y consulta el modelo local. No expone claves de corrección ocultas.
+- Mantiene la autorización de resolución únicamente para prácticas locales
+  compatibles, sin cambiar sitios.json ni permisos académicos. No incorpora
+  ejecución de comandos de laboratorio ni un modelo de audio o visión.
+- Validación final dirigida: 139 pruebas aprobadas, con Chromium headless
+  y modelo simulado; sin validación en Windows ni portales reales.
+- Sin dependencia nueva, sin cambios de esquema ni reinicio del historial.
+
+
 ## 0.9.12 - 2026-12-28 (recorrido acotado)
 
 - La ejecución #11 mostró 48/247 subpáginas inspeccionadas, 7/74 actividades,

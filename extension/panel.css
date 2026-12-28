@@ -77,3 +77,10 @@ body:has(#agente:not([hidden])) #pagina { display: none; }
 #agenteResumen dl { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 8px; }
 #agenteDetalles { margin-top: 12px; }
 #agenteAviso:empty { display: none; }
+
+
+/* Una práctica no tiene cobertura curricular: mostrar sólo su resultado. */
+#agenteResumen[data-modo=practica] :is(#agenteAvance, #agenteCobertura,
+  #agentePendientes, #agenteEvaluaciones, #agenteRevision),
+#agenteResumen[data-modo=practica] dt:has(+ :is(#agenteAvance, #agenteCobertura,
+  #agentePendientes, #agenteEvaluaciones, #agenteRevision)) { display: none; }

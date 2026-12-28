@@ -126,3 +126,18 @@ Orientación previa a medir el hardware. Se confirma con una prueba real en la F
 | 12 GB de VRAM o más | `qwen3.5:9b` |
 
 La integración se diseñará para modelos cuantizados de 1B a 4B que usen la GPU. Para embeddings, el candidato es `nomic-embed-text`.
+
+
+### Práctica independiente (0.10.0)
+
+`Inicio.modo=practica` fija la URL, documento e inventario de preguntas.
+`backend/agent/practicas.py` valida la política, forma una identidad
+estable por posición y contenido, y comprueba la evidencia. El motor
+usa `contenido.elegir` con recuperación local, reserva el intento y
+devuelve una única orden de respuesta delimitada por identificadores.
+El actuador revalida los nodos y la revisión del resultado antes del clic;
+el observador registra las mutaciones del indicador visible. El backend
+exige una revisión nueva y una opción coincidente, no una afirmación
+del modelo. Un formulario desconocido, cambio de documento o respuesta
+ambigua no se acredita. La ejecución usa las tablas y el proceso en segundo
+plano existentes; no navega ni guarda calificaciones académicas.

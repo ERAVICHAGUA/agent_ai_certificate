@@ -47,13 +47,17 @@ def enlace(ref, nombre, pagina, **mas):
     return Elemento(ref=ref, tipo="enlace", nombre=nombre, href=ENSAYO + pagina, **mas)
 
 
-def practica(resultado="", es_practica=True, titulo="Practica"):
-    opciones = [Opcion(ref=1, texto="A"), Opcion(ref=2, texto="B"), Opcion(ref=3, texto="C")]
+def practica(resultado="", es_practica=True, titulo="Practica", revision=1, seleccion="1"):
+    opciones = [Opcion(ref=i, texto=t, identidad=str(i)) for i, t in enumerate("ABC", 1)]
     return Observacion(
         url=ENSAYO + "p.html", titulo=titulo, encabezados=[titulo], evaluacion=True,
+        documento="doc",
         elementos=[enlace(0, "Practica", "p.html", navegacion=True)],
         ejercicios=[Ejercicio(enunciado="Cual?", opciones=opciones, boton=4,
-                              practica=es_practica, resultado=resultado)],
+                              practica=es_practica, resultado=resultado, identidad="f1", posicion=0,
+                              boton_identidad="b1", resultado_identidad="r1",
+                              seleccionada=seleccion if resultado else None,
+                              revision_resultado=revision if resultado else 0)],
     )  # fmt: skip
 
 
@@ -75,12 +79,12 @@ def test_fallada_dos_veces_la_practica_queda_para_la_persona(base):
     accion, _ = agente.paso(o, [])
     while accion and accion["tipo"] == "responder":
         elegidas.append(accion["opcion"])
-        o = practica("Incorrecto")
+        o = practica("Incorrecto", revision=len(elegidas), seleccion=str(len(elegidas)))
         agente.verificar(True, "", o)
         accion, estado = agente.paso(o, [])
     assert elegidas == ["A", "B"]  # no repite la que ya fallo, y para
     assert estado == "terminada_con_pendientes"
-    assert agente.e["ejercicios"][ENSAYO + "p.html|Cual?"]["estado"] == "sin_resolver"
+    assert next(iter(agente.e["ejercicios"].values()))["estado"] == "sin_resolver"
 
 
 @pytest.mark.parametrize("ia", [None, Elige(falla=True)])

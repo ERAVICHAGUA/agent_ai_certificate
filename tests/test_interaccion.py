@@ -418,14 +418,20 @@ def test_panel_ciclo_completo_con_la_extension_simulada(abrir, motor, tmp_path):
 def responder(pagina) -> dict:
     o = observar(pagina)
     x = o.ejercicios[0]
-    return actuar(pagina, {"tipo": "responder", "ref": x.opciones[0].ref, "boton": x.boton})
+    return actuar(pagina, {
+        "tipo": "responder", "ref": x.opciones[0].ref, "boton": x.boton,
+        "documento": o.documento, "destino": o.url, "formulario": x.identidad,
+        "opcion_identidad": x.opciones[0].identidad, "boton_identidad": x.boton_identidad,
+        "opcion": x.opciones[0].texto, "pregunta": x.enunciado,
+        "revision_antes": x.revision_resultado, "resultado_identidad": x.resultado_identidad,
+    })
 
 
 def test_solo_marca_opciones_en_practicas_de_ensayo(abrir):
     formulario = (
         "<title>{0}</title><h1>{0}</h1><form onsubmit='return false'><p>Cual?</p>"
         "<label><input type=radio name=a>A</label><label><input type=radio name=a>B</label>"
-        "<button>Comprobar</button></form>"
+        "<button>Comprobar</button><p role=status></p></form>"
     )
     pagina = abrir(html=formulario.format("Practica de redes"))
     assert observar(pagina).ejercicios[0].practica and responder(pagina)["hecho"]

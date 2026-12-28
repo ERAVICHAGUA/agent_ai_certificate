@@ -55,23 +55,57 @@ function actuar(accion) {
       return fin(true, '');
     }
     if (accion.tipo === 'responder') {
-      // Unica excepcion a no tocar formularios: ejercicios de practica en paginas de ensayo
-      if (!['localhost', '127.0.0.1'].includes(location.hostname)) return fin(false, 'Solo respondo en páginas de ensayo');
+      // Prácticas locales independientes, nunca formularios de un portal académico.
+      if (window !== window.top || location.protocol !== 'http:'
+          || !['localhost', '127.0.0.1'].includes(location.hostname)
+          || !location.port || location.port === '8000') return fin(false, 'Solo prácticas locales autorizadas');
+      const limpio = t => (t || '').replace(/\s+/g, ' ').trim();
       const radio = globalThis.certiagentRefs?.[accion.ref];
       const enviar = globalThis.certiagentRefs?.[accion.boton];
       const formulario = radio?.closest('form');
-      if (!radio?.isConnected || radio.type !== 'radio' || !formulario || enviar?.closest('form') !== formulario) {
-        return fin(false, 'El ejercicio cambió desde que se observó');
+      const ids = globalThis.certiagentControlIds;
+      const registro = globalThis.certiagentResultados?.get(formulario);
+      if (registro?.vigia.takeRecords().length) registro.version++;
+      if (!accion.documento || accion.documento !== globalThis.certiagentDocumento
+          || location.href !== accion.destino || !radio?.isConnected || radio.type !== 'radio'
+          || !formulario || !enviar?.isConnected || enviar.form !== formulario
+          || ids?.get(formulario) !== accion.formulario
+          || ids?.get(radio) !== accion.opcion_identidad || ids?.get(enviar) !== accion.boton_identidad
+          || ids?.get(registro?.nodo) !== accion.resultado_identidad
+          || registro?.version !== accion.revision_antes) {
+        return fin(false, 'El ejercicio o su resultado cambió desde que se observó');
       }
       const cabecera = `${document.title} ${document.querySelector('h1')?.innerText || ''}`;
       if (!/pr[aá]ctica|practice|ejercicio/i.test(cabecera)
-          || /evaluaci|examen|\bexam\b|assessment|calificad|graded|quiz|knowledge check|certificaci/i
+          || /evaluaci|examen|\bexam\b|assessment|calificad|\bgraded\b|knowledge check|final quiz|certificaci/i
             .test(`${cabecera} ${formulario.innerText}`)) {
         return fin(false, 'No es un ejercicio de práctica: lo respondes tú');
       }
+      const radios = [...formulario.querySelectorAll('input[type=radio]')];
+      const rotulo = limpio(enviar.innerText || enviar.value || enviar.getAttribute('aria-label'));
+      const enunciado = limpio((formulario.querySelector('legend, p, h2, h3') || formulario).innerText);
+      if (document.querySelector('input[type=password]') || radios.length < 2 || radios.length > 8
+          || enunciado !== accion.pregunta || radio.disabled || enviar.disabled || enviar.type !== 'submit'
+          || !radio.getClientRects().length || !enviar.getClientRects().length
+          || !radios.every(r => r.name && r.name === radio.name && !r.disabled && r.form === formulario)
+          || ![...formulario.elements].every(e => radios.includes(e) || e === enviar)
+          || formulario.target || enviar.hasAttribute('formaction') || enviar.hasAttribute('formtarget')
+          || new URL(formulario.action).href !== location.href
+          || !/^(comprobar|check(?: answer)?|verificar|verify)$/i.test(rotulo)
+          || limpio(radio.labels?.[0]?.innerText || radio.value) !== accion.opcion
+          || formulario.querySelector('[role=status], [role=alert]') !== registro.nodo) {
+        return fin(false, 'El formulario ya no es la práctica observada');
+      }
       radio.click();
+      if (!radio.checked || !enviar.isConnected || enviar.form !== formulario
+          || location.href !== accion.destino) return fin(false, 'Cambió la práctica al seleccionar');
+      if (registro.vigia.takeRecords().length) {
+        registro.version++;
+        return fin(false, 'El resultado cambió al seleccionar; no envío otra vez');
+      }
       enviar.click();
-      await esperar(500);
+      // El backend confirmará una señal nueva y la opción realmente seleccionada.
+      for (let i = 0; i < 25 && registro.version === accion.revision_antes; i++) await esperar(100);
       return fin(true, '');
     }
     const e = globalThis.certiagentRefs?.[accion.ref];

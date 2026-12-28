@@ -34,6 +34,7 @@ class Elemento(BaseModel):
 class Opcion(BaseModel):
     ref: int
     texto: str = Field("", max_length=300)
+    identidad: str | None = Field(None, max_length=80)
 
 
 class Ejercicio(BaseModel):
@@ -42,6 +43,12 @@ class Ejercicio(BaseModel):
     boton: int | None = None
     practica: bool = False  # la pagina lo declara de practica y no de evaluacion
     resultado: str = Field("", max_length=300)
+    identidad: str | None = Field(None, max_length=80)
+    posicion: int | None = Field(None, ge=0, le=10000)
+    boton_identidad: str | None = Field(None, max_length=80)
+    seleccionada: str | None = Field(None, max_length=80)
+    revision_resultado: int = Field(0, ge=0)
+    resultado_identidad: str | None = Field(None, max_length=80)
 
 
 class Acceso(BaseModel):
@@ -72,6 +79,8 @@ class Observacion(BaseModel):
     concedidos: list[str] = Field(default_factory=list, max_length=20)
     video: Video = Field(default_factory=Video)
     secreto: bool = False  # hay un campo de contrasena: no se captura la pantalla
+    documento: str | None = Field(None, max_length=80)
+    ejercicios_incompletos: bool = False
     ejercicios: list[Ejercicio] = Field(default_factory=list, max_length=20)
 
 

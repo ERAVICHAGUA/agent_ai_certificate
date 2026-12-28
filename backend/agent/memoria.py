@@ -9,7 +9,8 @@ import json
 import re
 from collections import Counter
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.agent.planificador import normalizar
@@ -62,11 +63,23 @@ def resumen(s: Session, curso: str) -> dict[str, int]:
 
 def recuperar(s: Session, curso: str, consulta: str, cuantas: int = 3) -> str:
     """Las lecciones guardadas del curso que mas palabras comparten con la consulta."""
-    palabras = {p for p in re.findall(r"\w{4,}", normalizar(consulta))}
+    palabras = list(dict.fromkeys(re.findall(r"\w{4,}", normalizar(consulta))))[:12]
+    if not palabras:
+        return ""
+    # El índice local ya existente permite recuperar texto sin recorrer toda la memoria.
+    try:
+        filas = s.execute(text(
+            "SELECT m.contenido FROM memory_fts f JOIN memory_records m ON m.id = f.rowid "
+            "WHERE memory_fts MATCH :q AND m.curso = :curso AND m.tipo = 'leccion' "
+            "ORDER BY bm25(memory_fts) LIMIT :n"
+        ), {"q": " OR ".join(f'"{p}"' for p in palabras), "curso": curso, "n": cuantas}).all()
+        return "\n\n".join(f[0] for f in filas)
+    except OperationalError:
+        pass  # SQLite sin FTS5, o una base antigua: sólo coincidencias, no texto irrelevante.
     puntos: Counter = Counter()
     textos = {}
     consulta_bd = select(Memoria).where(Memoria.curso == curso, Memoria.tipo == "leccion")
     for m in s.scalars(consulta_bd):
         textos[m.id] = m.contenido
-        puntos[m.id] = len(palabras & set(re.findall(r"\w{4,}", normalizar(m.contenido))))
-    return "\n\n".join(textos[i] for i, _ in puntos.most_common(cuantas))
+        puntos[m.id] = len(set(palabras) & set(re.findall(r"\w{4,}", normalizar(m.contenido))))
+    return "\n\n".join(textos[i] for i, n in puntos.most_common(cuantas) if n > 0)

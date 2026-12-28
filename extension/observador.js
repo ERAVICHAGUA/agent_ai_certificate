@@ -200,24 +200,61 @@ function observar() {
     if (indice >= 0) d.leccion_pos = indice + 1;
   });
 
-  // Ejercicios con opciones. Solo son de practica si la pagina lo dice y no habla de evaluacion.
+  // Identidad del documento + formulario: no reutilizar referencias tras recargas.
+  const documento = globalThis.certiagentDocumento ||= (globalThis.crypto?.randomUUID?.() || String(Math.random()));
+  const revisiones = globalThis.certiagentResultados ||= new WeakMap();
   const encabezado = limpio(`${document.title} ${document.querySelector('h1')?.innerText || ''}`);
   const DE_PRACTICA = /pr[aá]ctica|practice|ejercicio/i;
-  const DE_EVALUACION = /evaluaci|examen|\bexam\b|assessment|calificad|graded|quiz|knowledge check|certificaci/i;
-  const ejercicios = [...document.querySelectorAll('form')].filter(visible).slice(0, 20).map((f) => {
-    const radios = [...f.querySelectorAll('input[type=radio]')].filter(visible).slice(0, 8);
-    if (radios.length < 2) return null;
-    const boton = f.querySelector('button, input[type=submit]');
+  const DE_EVALUACION = /evaluaci|examen|\bexam\b|assessment|knowledge check|certificaci|final quiz|\bgraded\b|calificad/i;
+  const esLocal = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname)
+    && location.port && location.port !== '8000' && window === window.top;
+  const formularios = [...document.querySelectorAll('form')];
+  const ejercicios = formularios.map((f, posicion) => {
+    if (!visible(f)) return null;
+    const radios = [...f.querySelectorAll('input[type=radio]')];
+    if (radios.length < 2 || radios.length > 8) return null;
+    const botones = [...f.querySelectorAll('button, input[type=submit]')].filter(visible);
+    const boton = botones.length === 1 ? botones[0] : null;
+    const rotulo = limpio(boton?.innerText || boton?.value || boton?.getAttribute('aria-label'));
+    const estado = f.querySelector('[role=status], [role=alert]');
     const dentro = limpio(f.innerText);
+    const enunciado = limpio((f.querySelector('legend, p, h2, h3') || f).innerText);
+    const opciones = radios.map(r => ({ ref: refs.push(r) - 1,
+      texto: limpio(r.labels?.[0]?.innerText || r.value).slice(0, 300), identidad: identidad(r) }));
+    const simple = radios.every(r => r.name && r.name === radios[0].name && visible(r)
+      && !r.disabled && r.form === f)
+      && [...f.elements].every(e => radios.includes(e) || e === boton)
+      && new Set(opciones.map(o => o.texto)).size === radios.length
+      && opciones.every(o => o.texto) && enunciado && enunciado.length <= 600
+      && boton && !boton.disabled && boton.type === 'submit' && boton.form === f
+      && !boton.hasAttribute('formaction') && !boton.hasAttribute('formtarget')
+      && !f.target && new URL(f.action).href === location.href.split('#')[0]
+      && /^(comprobar|check(?: answer)?|verificar|verify)$/i.test(rotulo)
+      && estado;
+    // Solo una señal nueva de ese mismo resultado prueba que se evaluó la respuesta.
+    let registro = revisiones.get(f);
+    if (estado && (!registro || registro.nodo !== estado)) {
+      registro?.vigia.disconnect();
+      registro = { nodo: estado, version: registro ? registro.version + 1 : 0 };
+      const actual = registro;
+      actual.vigia = new MutationObserver(() => { actual.version++; });
+      actual.vigia.observe(estado, { childList: true, subtree: true, characterData: true });
+      revisiones.set(f, registro);
+    }
     return {
-      enunciado: limpio((f.querySelector('legend, p, h2, h3') || f).innerText).slice(0, 600),
-      opciones: radios.map((r) => ({ ref: refs.push(r) - 1,
-        texto: limpio(r.labels?.[0]?.innerText || r.value).slice(0, 300) })),
-      boton: boton ? refs.push(boton) - 1 : null,
-      practica: DE_PRACTICA.test(encabezado) && !DE_EVALUACION.test(`${encabezado} ${dentro}`),
-      resultado: limpio(f.querySelector('[role=status], [role=alert]')?.innerText).slice(0, 300),
+      enunciado: enunciado.slice(0, 600), opciones,
+      identidad: identidad(f), posicion, boton: boton ? refs.push(boton) - 1 : null,
+      boton_identidad: boton ? identidad(boton) : null,
+      seleccionada: radios.find(r => r.checked) ? identidad(radios.find(r => r.checked)) : null,
+      practica: esLocal && Boolean(simple) && DE_PRACTICA.test(encabezado)
+        && !DE_EVALUACION.test(`${encabezado} ${dentro}`),
+      resultado: estado && visible(estado) ? limpio(estado.innerText).slice(0, 300) : '',
+      revision_resultado: registro?.version || 0, resultado_identidad: estado ? identidad(estado) : null,
     };
   }).filter(Boolean);
+  const ejerciciosIncompletos = ejercicios.length > 20 || formularios.some((f, posicion) =>
+    visible(f) && f.querySelector('input[type=radio], input[type=checkbox], textarea, select')
+      && !ejercicios.some(x => x.posicion === posicion && x.practica));
   globalThis.certiagentRefs = refs;
 
   // Texto principal: sin navegacion, cabecera, pie ni formularios
@@ -276,7 +313,7 @@ function observar() {
     progreso,
     evaluacion,
     secreto: Boolean(document.querySelector('input[type=password]')),
-    ejercicios,
+    documento, ejercicios: ejercicios.slice(0, 20), ejercicios_incompletos: ejerciciosIncompletos,
   };
 }
 

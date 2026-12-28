@@ -2,7 +2,30 @@
 
 Aplicación local para buscar cursos y certificaciones tecnológicas, seguir el progreso real y guardar certificados e insignias. Presupuesto de software: cero.
 
-## Versión actual: 0.9.12 (una pasada sin barrido automático)
+## Versión actual: 0.10.0 (resolver una práctica abierta)
+
+El panel tiene «Resolver práctica abierta»: selecciona y comprueba opciones
+de una práctica independiente local sin recorrer el índice, abrir otra
+página ni registrar progreso académico. Trabaja sobre la pestaña actual.
+El modelo Ollama consulta la memoria FTS5 del curso (si hay texto relevante).
+La señal de corrección debe ser nueva, pertenecer al mismo formulario y a la
+opción realmente seleccionada. No se vuelven a enviar resultados correctos
+previos; ante una respuesta incorrecta explícita, hay un segundo y último
+intento. Una recarga o pérdida de confirmación deja la pregunta pendiente.
+
+**Prueba breve en Windows:** con backend y extensión 0.10.0, Ollama y
+`demo.bat` activos, abrir http://127.0.0.1:8010/academia/practica.html en Chrome
+y pulsar «Resolver práctica abierta». Ver las dos preguntas y sus resultados,
+así como el contador y «Resultados de prácticas» del panel. No hace falta
+recorrer la academia ni LFS101. Se usa la página de ensayo ya existente,
+sin una nueva plataforma. Puede trabajar en formularios propios compatibles
+de práctica local. No está habilitado para responder actividades de los
+portales externos, ni para reproducir videos como asistencia o rendir exámenes.
+
+Prueba automatizada focalizada: `python -m pytest tests/test_practicas_010.py -q`.
+Las pruebas usan modelo simulado; comprueba Qwen3 real en Windows con el paso anterior.
+
+### 0.9.12 (una pasada sin barrido automático)
 
 En modo repaso el agente no vuelve al comienzo para releer en bloque los
 fallos. Permite dos intentos de apertura por actividad y revisión explícita.

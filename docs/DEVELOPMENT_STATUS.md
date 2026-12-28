@@ -1,5 +1,30 @@
 # Estado del desarrollo (2026-12-28)
 
+## 0.10.0: resolución de práctica abierta
+
+El resolvedor preexistente dependía del recorrido del índice y podía atribuir
+una señal antigua de «Correcto» a una respuesta nueva. Ahora hay modalidad
+independiente con identidad del documento, formulario y opción, y evidencia
+de nueva actualización del resultado del mismo formulario. El actuador y el
+motor exigen los permisos existentes y controles de práctica local. Ante
+pausa, recarga o feedback ambiguo no se repite el envío; dos intentos como
+máximo, solo si el primero fue explícitamente incorrecto. La consulta de
+material usa FTS5 por curso con fallback. No se agrega una academia nueva.
+
+Validación integrada: Chromium headless sobre la página local de práctica
+ya existente, API, SQLite y proveedor de IA simulado. La prueba elige Switch
+(error real del formulario), Router (correcto) y dirección IP (correcto);
+dos resultados confirmados, tres acciones, sin navegación. Verifica también
+que no se acepte una orden atrasada y que el resultado previo no se atribuya
+al agente. La suite amplia intermedia obtuvo 373 aprobadas y dos errores de arranque
+por falta de Chromium de escritorio; se excluyeron las suites de extensión
+completa. Tras los ajustes finales de memoria y panel, 139 pruebas dirigidas
+aprobadas, incluidas las de navegador. Ruff y la sintaxis JS pasan.
+El modelo real, el panel de extensión instalado y Windows faltan.
+No se amplían reglas para Linux Foundation u otros portales; no se automatizan
+exámenes personales. No se implementan aún laboratorios ni análisis audiovisual.
+
+
 ## 0.9.12: una sola pasada, recuperación limitada
 
 El informe #11 de 0.9.11 aporta evidencia del salto al inicio:

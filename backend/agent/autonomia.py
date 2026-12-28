@@ -21,7 +21,7 @@ from backend import config
 from backend.adapters.aula import clave as slug_de
 from backend.adapters.aula import desde_slug, ruta_de_aula
 from backend.adapters.base import clasificar
-from backend.agent import memoria, paginas
+from backend.agent import memoria, paginas, practicas
 from backend.agent.ciclo import AJENOS, CAPITULO, INDICE, MENU
 from backend.agent.observacion import Elemento, Observacion, TextoMarco
 from backend.agent.planificador import normalizar
@@ -44,7 +44,6 @@ MAX_FALLOS = 5  # seguidos
 MAX_INTENTOS = 3  # por actividad
 MAX_APERTURAS_REPASO = 2  # navegación por actividad y revisión explícita
 MAX_FALLOS_INDICE = 2  # por padre, aunque cambie la página
-MAX_RESPUESTAS = 2  # por ejercicio
 MAX_BLOQUES = 500  # tope de seguridad; no detener a los 80 si sigue cambiando el contenido
 MAX_ESPERAS_AULA = 5  # espera acotada si el reproductor aún no aparece
 MAX_ESPERAS = 3  # lecturas de un reproductor que aun no ha pintado nada
@@ -57,7 +56,7 @@ ESQUEMA_EVIDENCIA = 1
 DE_VIDEO = r"\b(captions?|subtitl\w*|subtitulos|settings menu|volume|volumen|playback|quality)\b"
 # El aula avisa cuando hay dos reproductores abiertos a la vez
 SIMULTANEO = r"inicio simultaneo|concurrent launch|already (been )?launched"
-VERSION = "0.9.12"  # los fallos de versiones anteriores no condicionan a esta
+VERSION = "0.10.0"  # los fallos de versiones anteriores no condicionan a esta
 PORTADA = 800  # una lectura corta de un reproductor exige evidencia adicional
 TEXTO_PORTADA = (
     r"\b(select|click|press|choose|pulsa|selecciona|haz clic en)\b.{0,65}"
@@ -75,8 +74,6 @@ MOTIVO_PERSONA = {
 EVALUACION = r"\b(evaluacion|examen|exam|assessment|quiz|cuestionario|knowledge check)\b"
 NAVEGACION = r"^(anterior|previous|siguiente|next|volver|back|inicio|home)\b"
 ROTO = r"\b(404|not found|no encontrad\w*|error response)\b"
-BIEN = r"\b(correcto|correcta|correct)\b"
-MAL = r"\b(incorrecto|incorrecta|incorrect)\b"
 
 # Componentes con preguntas, del mas restrictivo al menos
 COMPONENTES = (
@@ -488,11 +485,8 @@ class Motor:
         if hecho is None:
             # se corto antes de confirmar: se comprueba en la pagina, no se repite a ciegas
             motivo = "Se interrumpio antes de confirmar"
-            hecho = tipo != "responder" or any(
-                x.enunciado == self.e["ejercicios"][accion["ejercicio"]]["enunciado"]
-                and x.resultado
-                for x in o.ejercicios
-            )
+            # La verificación de respuesta exige por sí misma una evidencia nueva.
+            hecho = True
         if hecho and tipo == "navegar" and not paginas.coincide(o.url, accion["href"]):
             hecho, motivo = False, "La pagina no cambio a esa direccion"
         if accion.get("padre_indice"):
@@ -639,23 +633,26 @@ class Motor:
             a.update(estado=BLOQUEADA, nota=f"Saltada tras un fallo: {motivo}"[:200])
 
     def _corregir(self, accion: dict, hecho: bool, motivo: str, o: Observacion):
-        dato = self.e["ejercicios"][accion["ejercicio"]]
-        dato["probadas"].append(accion["opcion"])
-        visto = next((x for x in o.ejercicios if x.enunciado == dato["enunciado"]), None)
-        resultado = normalizar(visto.resultado) if visto else ""
-        if not hecho:
-            return False, motivo
-        if re.search(MAL, resultado):
-            return False, "La pagina dice que no es correcta"
-        dato["estado"] = "correcto" if re.search(BIEN, resultado) else "sin_verificar"
-        self.guardar(
-            "resultado", o.url,
-            {"ejercicio": dato["enunciado"], "estado": dato["estado"],
-             "intentos": len(dato["probadas"])},
-        )  # fmt: skip
-        if dato["estado"] != "correcto":
-            return False, "La pagina no confirmo que la respuesta fuera correcta"
-        return True, ""
+        dato = self.e["ejercicios"].get(accion["ejercicio"])
+        if not dato:
+            return False, "No se encuentra la pregunta de la orden"
+        # El intento se reservó al proponerlo; tampoco se reenvía después de una pausa.
+        if dato["estado"] != "enviando":
+            return False, "La orden ya fue cerrada"
+        estado, evidencia = practicas.resultado(o, accion) if hecho else (
+            "sin_verificar", motivo or "El clic no fue confirmado"
+        )
+        dato["estado"] = PENDIENTE if estado == "incorrecto" else estado
+        dato["motivo"] = evidencia
+        dato.setdefault("resultados", []).append({
+            "opcion": accion["opcion"], "estado": estado, "evidencia": evidencia,
+        })
+        self.guardar("resultado", accion["destino"], {
+            "ejercicio": dato["enunciado"], "opcion": accion["opcion"],
+            "estado": estado, "evidencia": evidencia, "intentos": len(dato["probadas"]),
+            "firma": accion.get("firma_pregunta"),
+        })
+        return estado == "correcto", evidencia
 
     # --- percibir ---
 
@@ -938,11 +935,9 @@ class Motor:
                 return None
         cabecera = normalizar(f"{o.titulo} {' '.join(o.encabezados[:1])}")
         if (
-            politicas.permite(o.url, "responder")
+            practicas.elegible(o)
             and a.get("tipo") not in DE_PERSONA
             and not re.search(EVALUACION, cabecera)
-            and o.ejercicios
-            and all(x.practica for x in o.ejercicios)
         ):
             return self._practicar(a, o)
         if o.ejercicios or o.evaluacion or re.search(EVALUACION, cabecera):
@@ -1337,46 +1332,98 @@ class Motor:
             self.anotar(f"No pude identificar conceptos: {error}", url, error=True)
 
     def _practicar(self, a: dict, o: Observacion) -> dict | None:
+        if not practicas.elegible(o):
+            a.update(estado=PERSONA, nota="Práctica no autorizada o formulario no compatible")
+            return None
         for x in o.ejercicios:
-            clave = f"{o.url}|{x.enunciado}"
+            clave = practicas.clave(o, x)
             dato = self.e["ejercicios"].setdefault(
-                clave, {"enunciado": x.enunciado, "probadas": [], "estado": PENDIENTE}
+                clave, {"enunciado": x.enunciado, "probadas": [], "estado": PENDIENTE,
+                        "documento": o.documento, "formulario": x.identidad}
             )
+            if dato["estado"] == "enviando":
+                dato.update(estado="sin_verificar", motivo="Orden interrumpida sin evidencia")
             if dato["estado"] != PENDIENTE:
+                continue
+            if not dato["probadas"] and practicas.es_correcto(x.resultado):
+                dato.update(estado="resultado_previo", motivo="Ya mostraba un resultado correcto; "
+                            "no lo atribuyo al agente ni lo envío otra vez")
                 continue
             motivo = None
             libres = [op for op in x.opciones if op.texto not in dato["probadas"]]
-            if not self.e["metas"]["practicar"]:
+            if (dato.get("documento") != o.documento or dato.get("formulario") != x.identidad):
+                motivo = "La página se recargó o el formulario cambió; no reenvío"
+            elif not self.e["metas"]["practicar"]:
                 motivo = "pediste no resolver"
-            elif x.boton is None:
-                motivo = "no hay boton para comprobar"
-            elif len(dato["probadas"]) >= MAX_RESPUESTAS or not libres:
+            elif len(dato["probadas"]) >= practicas.MAX_INTENTOS or not libres:
                 motivo = f"fallado {len(dato['probadas'])} veces"
             elif not self.ia:
                 motivo = "sin modelo local no respondo"
             else:
                 material = memoria.recuperar(self.s, self.curso, x.enunciado)
+                if material:
+                    self.decidio("memoria", f"Material relacionado para «{x.enunciado[:80]}»")
                 self.soltar()
                 try:
-                    textos = [op.texto for op in libres]
-                    elegida = libres[contenido.elegir(self.ia, material, x.enunciado, textos)]
+                    indice = contenido.elegir(
+                        self.ia, material, x.enunciado, [op.texto for op in libres]
+                    )
+                    if not 0 <= indice < len(libres):
+                        raise ErrorIA("El modelo eligió una opción que no existe")
+                    elegida = libres[indice]
                 except (ErrorIA, IndexError) as error:
                     motivo = f"el modelo fallo: {error}"
                 else:
+                    dato["probadas"].append(elegida.texto)
+                    dato["estado"] = "enviando"
+                    self.decidio(
+                        "modelo", f"Práctica: «{x.enunciado[:80]}» → «{elegida.texto[:80]}»"
+                    )
                     return {
                         "tipo": "responder", "ref": elegida.ref, "boton": x.boton,
                         "ejercicio": clave, "opcion": elegida.texto, "destino": o.url,
+                        "documento": o.documento, "formulario": x.identidad,
+                        "opcion_identidad": elegida.identidad, "boton_identidad": x.boton_identidad,
+                        "revision_antes": x.revision_resultado,
+                        "resultado_identidad": x.resultado_identidad, "pregunta": x.enunciado,
+                        "firma_pregunta": practicas.firma(x),
                         "texto": f"Responder «{x.enunciado[:60]}» con «{elegida.texto[:40]}»",
-                    }  # fmt: skip
+                    }
             dato.update(estado="sin_resolver", motivo=motivo)
             self.anotar(f"Ejercicio pendiente ({motivo}): {x.enunciado[:80]}", o.url, error=True)
         mios = [d for k, d in self.e["ejercicios"].items() if k.startswith(f"{o.url}|")]
-        falta = [d for d in mios if d["estado"] != "correcto"]
+        falta = [d for d in mios if d["estado"] not in ("correcto", "resultado_previo")]
         a.update(
             estado=PERSONA if falta else HECHA,
-            nota=f"{len(falta)} ejercicios sin resolver" if falta else "Practica resuelta",
+            nota=f"{len(falta)} ejercicios sin resolver" if falta else "Práctica revisada",
         )
         return None
+
+    def _paso_practica(self, o: Observacion) -> tuple[dict | None, str]:
+        """Un único documento abierto; no inventariar ni seguir enlaces."""
+        e = self.e
+        e["actual"] = e["inicio"]
+        a = e["actividades"].setdefault(e["inicio"], {
+            "nombre": "Práctica abierta", "grupo": "", "estado": PENDIENTE,
+            "intentos": 0, "nota": "", "completada": None, "tipo": "practica",
+        })
+        inventario = [practicas.clave(o, x) for x in o.ejercicios]
+        if (
+            not practicas.elegible(o) or o.url != e["inicio"]
+            or o.documento != e.get("documento_practica")
+            or inventario != e.get("inventario_practica")
+        ):
+            e["bloqueo"] = "La práctica cambió o no tiene permiso; no se enviarán respuestas."
+            a.update(estado=BLOQUEADA, nota=e["bloqueo"])
+            e["accion"] = None
+            return None, "terminada_con_pendientes"
+        accion = self._practicar(a, o)
+        if accion:
+            e["pasos"] += 1
+            e["accion"] = accion
+            return accion, "en_curso"
+        e["accion"] = None
+        return None, "terminada" if a["estado"] == HECHA else "terminada_con_pendientes"
 
     # --- decidir ---
 
@@ -1680,6 +1727,8 @@ class Motor:
         """(accion siguiente, estado de la ejecucion)."""
         e = self.e
         e["propuesta"] = None
+        if e.get("modo") == "practica":
+            return self._paso_practica(o)
         tope = self.tope()
         if e["pasos"] >= tope or e["fallos"] >= MAX_FALLOS:
             e["bloqueo"] = (
@@ -1893,6 +1942,9 @@ def cobertura(e: dict) -> dict:
         "practicas_resueltas": sum(
             x["estado"] == "correcto" for x in e.get("ejercicios", {}).values()
         ),
+        "practicas_previas": sum(
+            x["estado"] == "resultado_previo" for x in e.get("ejercicios", {}).values()
+        ),
         "permisos_tecnicos": sum(a["estado"] == PERMISO for a in actividades),
         "subpaginas_sin_completar": sum(a.get("completada") is False for a in temas),
         "subpaginas_estado_desconocido": sum(a.get("completada") is None for a in temas),
@@ -1914,6 +1966,22 @@ def cobertura(e: dict) -> dict:
 
 def plan(e: dict, estado_tarea: str | None = None) -> list[dict]:
     """El plan vigente, tal como se deduce del estado."""
+    if e.get("modo") == "practica":
+        pasos = [{"texto": "Comprobar la práctica abierta y sus permisos", "estado": HECHA}]
+        for k in e.get("inventario_practica", []):
+            d = e["ejercicios"].get(k, {})
+            estado = d.get("estado", PENDIENTE)
+            pasos.append({
+                "texto": d.get("enunciado", "Pregunta pendiente"),
+                "estado": HECHA if estado == "correcto" else (
+                    OMITIDA if estado == "resultado_previo" else
+                    PENDIENTE if estado in (PENDIENTE, "enviando") else PERSONA
+                ),
+                "nota": d.get("motivo", ""),
+            })
+        pasos.append({"texto": "Informe de práctica", "estado":
+                      HECHA if estado_tarea == "terminada" else PENDIENTE})
+        return pasos
     pasos = [{"texto": "Identificar el curso y abrir su indice",
               "estado": HECHA if e["actividades"] else PENDIENTE}]  # fmt: skip
     numeros = jerarquia(e)
@@ -1981,6 +2049,19 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
     ejercicios = list(e["ejercicios"].values())
     primero = sum(x["estado"] == "correcto" and len(x["probadas"]) == 1 for x in ejercicios)
     despues = sum(x["estado"] == "correcto" and len(x["probadas"]) > 1 for x in ejercicios)
+    previas = sum(x["estado"] == "resultado_previo" for x in ejercicios)
+    if e.get("modo") == "practica":
+        total = len(e.get("inventario_practica", []))
+        lineas = [
+            f"Práctica independiente: {estado.replace('_', ' ')}.",
+            f"Verificadas por el agente: {primero + despues}/{total}. "
+            f"Resultados correctos previos: {previas}. "
+            f"Sin resolver o confirmar: {total - primero - despues - previas}.",
+            f"Envíos propuestos: {e['pasos']}. No modifica el progreso académico.",
+        ]
+        if e.get("bloqueo"):
+            lineas.append(e["bloqueo"])
+        return "\n".join(lineas)
     lineas = [
         f"INFORME: {e['curso_titulo']} ({plataforma})",
         f"Estado: {estado.replace('_', ' ')}. Acciones propuestas: {e['pasos']}.",
@@ -2023,7 +2104,8 @@ def informe(e: dict, curso: str, plataforma: str, estado: str, guardado: dict) -
     if ejercicios:
         lineas.append(
             f"Ejercicios: {len(ejercicios)}. Correctos a la primera: {primero}; "
-            f"al segundo intento: {despues}; sin resolver: {len(ejercicios) - primero - despues}."
+            f"al segundo intento: {despues}; previas: {previas}; "
+            f"sin resolver: {len(ejercicios) - primero - despues - previas}."
         )
     if e["decisiones"]:
         del_modelo = sum(d["quien"] == "modelo" for d in e["decisiones"])
